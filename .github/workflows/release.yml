@@ -1,0 +1,92 @@
+name: Release Yao Desktop (Tauri 2)
+
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+
+jobs:
+  build-yao:
+    permissions:
+      contents: write
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: macOS 15 Apple Silicon (ARM64)
+            runner: macos-15
+            target: aarch64-apple-darwin
+            args: "--target aarch64-apple-darwin"
+
+          - name: macOS 15 Intel (x64)
+            runner: macos-15-intel
+            target: x86_64-apple-darwin
+            args: "--target x86_64-apple-darwin"
+
+          - name: Windows x64
+            runner: windows-latest
+            target: x86_64-pc-windows-msvc
+            args: "--target x86_64-pc-windows-msvc"
+
+          - name: Ubuntu 22.04 x64
+            runner: ubuntu-22.04
+            target: x86_64-unknown-linux-gnu
+            args: "--target x86_64-unknown-linux-gnu"
+
+    runs-on: ${{ matrix.runner }}
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install Linux WebKitGTK & Tauri system dependencies
+        if: matrix.runner == 'ubuntu-22.04'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libwebkit2gtk-4.1-dev libappindicator3-dev librsvg2-dev patchelf
+
+      - name: Setup Node.js 22 LTS
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Setup Rust stable toolchain
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.target }}
+
+      - name: Cache Rust build artifacts
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: "./src-tauri -> target"
+
+      - name: Install frontend dependencies
+        run: npm ci
+
+      - name: Run frontend unit tests
+        run: npm run test
+
+      - name: Run Rust backend unit tests
+        working-directory: src-tauri
+        run: cargo test --target ${{ matrix.target }}
+
+      - name: Build & Upload Yao Desktop Bundle (${{ matrix.name }})
+        uses: tauri-apps/tauri-action@v0
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        with:
+          tagName: v__VERSION__
+          releaseName: "Yao v__VERSION__"
+          releaseBody: |
+            ## Yao v__VERSION__ — Local-First Desktop Music Player
+
+            ### Downloads
+            - **macOS 15+ (Apple Silicon M1/M2/M3/M4 — ARM64)**: `.dmg` / `.app.tar.gz` (`aarch64`)
+            - **macOS 15+ (Intel — x64)**: `.dmg` / `.app.tar.gz` (`x64`)
+            - **Windows 10/11 (x64)**: `.msi` / `-setup.exe`
+            - **Linux (x64)**: `.deb` / `.rpm` / `.AppImage`
+          releaseDraft: true
+          prerelease: false
+          args: ${{ matrix.args }}
