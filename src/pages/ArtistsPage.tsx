@@ -110,7 +110,11 @@ export const ArtistsPage: React.FC = () => {
           <div className="yao-section-header">
             <h2>All Songs</h2>
           </div>
-          <VirtualizedTrackList tracks={activeArtist.tracks} showAlbum />
+          <VirtualizedTrackList
+            tracks={activeArtist.tracks}
+            scopeId={`artist_${activeArtist.key}`}
+            showAlbum
+          />
         </section>
       </div>
     );

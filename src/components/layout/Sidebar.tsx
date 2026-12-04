@@ -41,6 +41,10 @@ export const Sidebar: React.FC = () => {
   const {
     activePage,
     setActivePage,
+    setLibrarySubTab,
+    setSelectedAlbumKey,
+    setSelectedArtistKey,
+    setSelectedGenreKey,
     playlists,
     createPlaylist,
     setSelectedPlaylistId,
@@ -59,6 +63,20 @@ export const Sidebar: React.FC = () => {
 
   const compact = settings.compactSidebar;
 
+  const handleNavItemClick = (id: PageId) => {
+    // Always reset sub-page detail drilldowns so clicking Albums / Artists / Genres returns to overview
+    if (id === "albums") {
+      setSelectedAlbumKey(null);
+    } else if (id === "artists") {
+      setSelectedArtistKey(null);
+    } else if (id === "genres") {
+      setSelectedGenreKey(null);
+    } else if (id === "library" && activePage === "library") {
+      setLibrarySubTab("songs");
+    }
+    setActivePage(id);
+  };
+
   const handleQuickCreate = (e: React.FormEvent) => {
     e.preventDefault();
     if (!newName.trim()) {
@@ -74,7 +92,7 @@ export const Sidebar: React.FC = () => {
 
   return (
     <aside
-      className={`yao-sidebar ${compact ? "is-compact" : ""}`}
+      className={`yao-sidebar ${compact ? "is-compact" : "is-expanded"}`}
       aria-label="Primary navigation"
     >
       <div className="yao-sidebar-header">
@@ -95,12 +113,14 @@ export const Sidebar: React.FC = () => {
               key={item.id}
               type="button"
               className={`yao-nav-btn ${active ? "is-active" : ""}`}
-              onClick={() => setActivePage(item.id)}
+              onClick={() => handleNavItemClick(item.id)}
               title={compact ? item.label : undefined}
             >
-              <Icon size={18} />
-              {!compact && <span className="yao-nav-label">{item.label}</span>}
-              {!compact && item.id === "notes" && notes.length > 0 && (
+              <span className="yao-nav-icon-slot">
+                <Icon size={18} />
+              </span>
+              <span className="yao-nav-label">{item.label}</span>
+              {item.id === "notes" && notes.length > 0 && (
                 <span className="yao-nav-badge">{notes.length}</span>
               )}
             </button>
@@ -108,97 +128,113 @@ export const Sidebar: React.FC = () => {
         })}
       </nav>
 
-      {!compact && (
-        <div className="yao-sidebar-playlists">
-          <div className="yao-sidebar-section-head">
-            <span>PLAYLISTS</span>
-            <button
-              type="button"
-              className="yao-icon-btn-sm"
-              onClick={() => setCreating((v) => !v)}
-              title="New Playlist"
-            >
-              <Plus size={14} />
-            </button>
-          </div>
+      <div className="yao-sidebar-playlists" aria-hidden={compact}>
+        <div className="yao-sidebar-section-head">
+          <span>PLAYLISTS</span>
+          <button
+            type="button"
+            className="yao-icon-btn-sm"
+            onClick={() => setCreating((v) => !v)}
+            title="New Playlist"
+            tabIndex={compact ? -1 : 0}
+          >
+            <Plus size={14} />
+          </button>
+        </div>
 
-          {creating && (
-            <form onSubmit={handleQuickCreate} className="yao-quick-pl-form">
-              <input
-                type="text"
-                placeholder="Playlist name..."
-                value={newName}
-                onChange={(e) => setNewName(e.target.value)}
-                autoFocus
-                className="yao-input-sm"
-              />
-            </form>
-          )}
+        {creating && !compact && (
+          <form onSubmit={handleQuickCreate} className="yao-quick-pl-form">
+            <input
+              type="text"
+              placeholder="Playlist name..."
+              value={newName}
+              onChange={(e) => setNewName(e.target.value)}
+              autoFocus
+              className="yao-input-sm"
+            />
+          </form>
+        )}
 
-          <div className="yao-sidebar-pl-scroll">
+        <div className="yao-sidebar-pl-scroll">
+          <button
+            type="button"
+            className="yao-sidebar-pl-item"
+            tabIndex={compact ? -1 : 0}
+            onClick={() => {
+              setSelectedPlaylistId("__favorites__");
+              setActivePage("playlists");
+            }}
+          >
+            <Heart size={14} className="yao-text-rose" />
+            <span className="yao-truncate">Favorites</span>
+            <span className="yao-muted-count">{favoritePaths.length}</span>
+          </button>
+
+          {playlists.map((pl) => (
             <button
+              key={pl.id}
               type="button"
-              className="yao-sidebar-pl-item"
+              tabIndex={compact ? -1 : 0}
+              className={`yao-sidebar-pl-item ${
+                dragOverId === pl.id ? "is-drop-target" : ""
+              }`}
               onClick={() => {
-                setSelectedPlaylistId("__favorites__");
+                setSelectedPlaylistId(pl.id);
                 setActivePage("playlists");
               }}
-            >
-              <Heart size={14} className="yao-text-rose" />
-              <span className="yao-truncate">Favorites</span>
-              <span className="yao-muted-count">{favoritePaths.length}</span>
-            </button>
-
-            {playlists.map((pl) => (
-              <button
-                key={pl.id}
-                type="button"
-                className={`yao-sidebar-pl-item ${
-                  dragOverId === pl.id ? "is-drop-target" : ""
-                }`}
-                onClick={() => {
-                  setSelectedPlaylistId(pl.id);
-                  setActivePage("playlists");
-                }}
-                onDragOver={(e) => {
-                  if (e.dataTransfer.types.includes("application/x-yao-track")) {
-                    e.preventDefault();
-                    setDragOverId(pl.id);
-                  }
-                }}
-                onDragLeave={() => setDragOverId(null)}
-                onDrop={(e) => {
+              onDragOver={(e) => {
+                if (e.dataTransfer.types.includes("application/x-yao-track")) {
                   e.preventDefault();
-                  setDragOverId(null);
-                  const trackPath = e.dataTransfer.getData(
-                    "application/x-yao-track"
-                  );
-                  if (trackPath) {
-                    addTracksToPlaylist(pl.id, [trackPath]);
+                  setDragOverId(pl.id);
+                }
+              }}
+              onDragLeave={() => setDragOverId(null)}
+              onDrop={(e) => {
+                e.preventDefault();
+                setDragOverId(null);
+                const multiRaw = e.dataTransfer.getData(
+                  "application/x-yao-tracks"
+                );
+                if (multiRaw) {
+                  try {
+                    const parsed = JSON.parse(multiRaw) as string[];
+                    if (Array.isArray(parsed) && parsed.length > 0) {
+                      addTracksToPlaylist(pl.id, parsed);
+                      return;
+                    }
+                  } catch {
+                    // fallback below
                   }
-                }}
-                title="Click to open, or drag any track here to add"
-              >
-                <span
-                  className="yao-pl-dot"
-                  style={{ backgroundColor: pl.accentColor }}
-                />
-                <span className="yao-truncate">{pl.name}</span>
-                <span className="yao-muted-count">{pl.trackPaths.length}</span>
-              </button>
-            ))}
-
-            <button
-              type="button"
-              className="yao-sidebar-new-pl-btn"
-              onClick={() => setCreating(true)}
+                }
+                const trackPath = e.dataTransfer.getData(
+                  "application/x-yao-track"
+                );
+                if (trackPath) {
+                  addTracksToPlaylist(pl.id, [trackPath]);
+                }
+              }}
+              title="Click to open, or drag any track here to add"
             >
-              <Plus size={14} />
-              <span>New Playlist</span>
+              <span
+                className="yao-pl-dot"
+                style={{ backgroundColor: pl.accentColor }}
+              />
+              <span className="yao-truncate">{pl.name}</span>
+              <span className="yao-muted-count">{pl.trackPaths.length}</span>
             </button>
-          </div>
+          ))}
+
+          <button
+            type="button"
+            tabIndex={compact ? -1 : 0}
+            className="yao-sidebar-new-pl-btn"
+            onClick={() => setCreating(true)}
+          >
+            <Plus size={14} />
+            <span>New Playlist</span>
+          </button>
         </div>
-      )}
+      </div>
 
       <div className="yao-sidebar-footer">
         <button

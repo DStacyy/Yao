@@ -106,7 +106,7 @@ export const TopBar: React.FC<TopBarProps> = ({ searchInputRef }) => {
             quickNoteOpen ? "is-active-btn" : ""
           }`}
           onClick={() => setQuickNoteOpen((v) => !v)}
-          title="Quick Mini Note (N)"
+          title="Quick Mini Note (Ctrl+N)"
         >
           <StickyNote size={15} />
           <span className="yao-hide-narrow">Quick Note</span>

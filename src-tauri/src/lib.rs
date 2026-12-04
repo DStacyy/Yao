@@ -315,4 +315,111 @@ mod tests {
         assert!(blocked_res.is_err());
         assert_eq!(blocked_res.unwrap_err().code, "FORBIDDEN_PATH");
     }
+
+    #[test]
+    fn probes_multipage_opus_cover_and_tags() {
+        use base64::Engine;
+        let tmp = tempdir().unwrap();
+        let music_dir = tmp.path().join("opus_music");
+        let art_dir = tmp.path().join("art_cache");
+        fs::create_dir_all(&music_dir).unwrap();
+        fs::create_dir_all(&art_dir).unwrap();
+
+        // Build a 110 KB fake JPEG image inside a FLAC picture block (exceeds 1 Ogg page AND >128KB in base64!)
+        let mut fake_jpeg = vec![0xFF, 0xD8, 0xFF, 0xE0];
+        fake_jpeg.extend_from_slice(&vec![0x42u8; 110_000]);
+        let mut pic_block = Vec::new();
+        pic_block.extend_from_slice(&3u32.to_be_bytes()); // Front cover
+        pic_block.extend_from_slice(&10u32.to_be_bytes());
+        pic_block.extend_from_slice(b"image/jpeg");
+        pic_block.extend_from_slice(&0u32.to_be_bytes()); // empty desc
+        pic_block.extend_from_slice(&[0u8; 16]); // w, h, depth, colors
+        pic_block.extend_from_slice(&(fake_jpeg.len() as u32).to_be_bytes());
+        pic_block.extend_from_slice(&fake_jpeg);
+
+        let b64_pic = base64::engine::general_purpose::STANDARD.encode(&pic_block);
+
+        // Build OpusTags packet with METADATA_BLOCK_PICTURE FIRST, followed by TITLE, ARTIST, ALBUM
+        let mut opus_tags = Vec::new();
+        opus_tags.extend_from_slice(b"OpusTags");
+        let vendor = b"yao-test";
+        opus_tags.extend_from_slice(&(vendor.len() as u32).to_le_bytes());
+        opus_tags.extend_from_slice(vendor);
+        let comments = [
+            format!("METADATA_BLOCK_PICTURE={}", b64_pic),
+            "TITLE=Super Trouper".to_string(),
+            "ARTIST=ABBA".to_string(),
+            "ALBUM=Super Trouper".to_string(),
+        ];
+        opus_tags.extend_from_slice(&(comments.len() as u32).to_le_bytes());
+        for c in &comments {
+            let cb = c.as_bytes();
+            opus_tags.extend_from_slice(&(cb.len() as u32).to_le_bytes());
+            opus_tags.extend_from_slice(cb);
+        }
+
+        // Helper to write an Ogg packet split across multiple OggS pages (max 255 segments * 255 = 65025 bytes/page)
+        let write_ogg_packet = |out: &mut Vec<u8>, pkt: &[u8], mut seq: u32, granule: u64| -> u32 {
+            let mut segs: Vec<u8> = Vec::new();
+            let mut rem = pkt.len();
+            while rem >= 255 {
+                segs.push(255);
+                rem -= 255;
+            }
+            segs.push(rem as u8);
+
+            let mut pkt_offset = 0usize;
+            let mut seg_idx = 0usize;
+            let mut continued = false;
+            while seg_idx < segs.len() {
+                let take_segs = (segs.len() - seg_idx).min(255);
+                let page_segs = &segs[seg_idx..seg_idx + take_segs];
+                let body_len: usize = page_segs.iter().map(|&s| s as usize).sum();
+                let is_last_page_of_pkt = seg_idx + take_segs == segs.len();
+
+                out.extend_from_slice(b"OggS");
+                out.push(0); // version
+                out.push(if continued { 0x01 } else { 0x00 });
+                let g = if is_last_page_of_pkt { granule } else { u64::MAX };
+                out.extend_from_slice(&g.to_le_bytes());
+                out.extend_from_slice(&1u32.to_le_bytes()); // serial
+                out.extend_from_slice(&seq.to_le_bytes());
+                out.extend_from_slice(&0u32.to_le_bytes()); // crc
+                out.push(take_segs as u8);
+                out.extend_from_slice(page_segs);
+                out.extend_from_slice(&pkt[pkt_offset..pkt_offset + body_len]);
+
+                pkt_offset += body_len;
+                seg_idx += take_segs;
+                seq += 1;
+                continued = true;
+            }
+            seq
+        };
+
+        let mut ogg_bytes = Vec::new();
+        // Packet 0: OpusHead
+        let mut opus_head = Vec::new();
+        opus_head.extend_from_slice(b"OpusHead");
+        opus_head.extend_from_slice(&[1, 2]); // version 1, 2ch
+        opus_head.extend_from_slice(&312u16.to_le_bytes()); // pre_skip
+        opus_head.extend_from_slice(&48000u32.to_le_bytes());
+        opus_head.extend_from_slice(&[0, 0, 0]);
+        let seq = write_ogg_packet(&mut ogg_bytes, &opus_head, 0, 0);
+        // Packet 1: Multi-page OpusTags (~150KB > 128KB!)
+        let seq = write_ogg_packet(&mut ogg_bytes, &opus_tags, seq, 0);
+        // Packet 2: Dummy audio page with granule = 48000 * 180 + 312 (180 seconds)
+        let _ = write_ogg_packet(&mut ogg_bytes, &[0u8; 32], seq, 48000 * 180 + 312);
+
+        // Filename intentionally uses "Title - Artist.opus" to prove tags win over filename!
+        let opus_path = music_dir.join("Super Trouper - ABBA.opus");
+        fs::write(&opus_path, &ogg_bytes).unwrap();
+
+        let probed = probe_audio_file(&opus_path, &art_dir, None).unwrap();
+        assert_eq!(probed.title, "Super Trouper");
+        assert_eq!(probed.artist, "ABBA");
+        assert_eq!(probed.album, "Super Trouper");
+        assert!(probed.artwork_path.is_some());
+        assert!((probed.duration_sec - 180.0).abs() < 0.5);
+    }
 }

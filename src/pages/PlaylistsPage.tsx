@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from "react";
+import React, { useEffect, useMemo, useState } from "react";
 import {
   Plus,
   Play,
@@ -11,9 +11,11 @@ import {
   Heart,
   Music2,
   Search,
+  ClipboardPaste,
 } from "lucide-react";
 import { ArtworkImage } from "../components/common/ArtworkImage";
 import { TrackRow } from "../components/common/TrackRow";
+import { useTrackSelection } from "../context/TrackSelectionContext";
 import { useYao } from "../context/YaoContext";
 import { Track } from "../types/music";
 import { formatTotalHoursMins } from "../utils/formatters";
@@ -35,6 +37,9 @@ export const PlaylistsPage: React.FC = () => {
     playCollection,
     settings,
   } = useYao();
+
+  const { copiedPaths, pasteCopiedTracks, registerTrackList } =
+    useTrackSelection();
 
   const [newPlName, setNewPlName] = useState("");
   const [newPlDesc, setNewPlDesc] = useState("");
@@ -71,6 +76,14 @@ export const PlaylistsPage: React.FC = () => {
     () => resolvedTracks.reduce((acc, t) => acc + (t.durationSec || 0), 0),
     [resolvedTracks]
   );
+
+  useEffect(() => {
+    registerTrackList(
+      "playlist-detail",
+      resolvedTracks,
+      isFavoritesView ? "__favorites__" : activePlaylist?.id || null
+    );
+  }, [registerTrackList, resolvedTracks, isFavoritesView, activePlaylist?.id]);
 
   const addableSongs = useMemo(() => {
     if (!activePlaylist) return [];
@@ -277,6 +290,21 @@ export const PlaylistsPage: React.FC = () => {
                   <Shuffle size={15} /> Shuffle
                 </button>
 
+                {copiedPaths.length > 0 && (
+                  <button
+                    type="button"
+                    className="yao-btn yao-btn-subtle"
+                    onClick={() =>
+                      pasteCopiedTracks(
+                        isFavoritesView ? "__favorites__" : activePlaylist?.id
+                      )
+                    }
+                    title="Paste copied songs into this list (Ctrl+V)"
+                  >
+                    <ClipboardPaste size={15} /> Paste ({copiedPaths.length})
+                  </button>
+                )}
+
                 {activePlaylist && (
                   <>
                     <button
@@ -366,6 +394,20 @@ export const PlaylistsPage: React.FC = () => {
               onDrop={(e) => {
                 e.preventDefault();
                 setDropActive(false);
+                const multiRaw = e.dataTransfer.getData(
+                  "application/x-yao-tracks"
+                );
+                if (multiRaw) {
+                  try {
+                    const parsed = JSON.parse(multiRaw) as string[];
+                    if (Array.isArray(parsed) && parsed.length > 0) {
+                      addTracksToPlaylist(activePlaylist.id, parsed);
+                      return;
+                    }
+                  } catch {
+                    // fallback to single track
+                  }
+                }
                 const path = e.dataTransfer.getData("application/x-yao-track");
                 if (path) {
                   addTracksToPlaylist(activePlaylist.id, [path]);
@@ -399,6 +441,12 @@ export const PlaylistsPage: React.FC = () => {
                       track={t}
                       index={idx}
                       contextTracks={resolvedTracks}
+                      scopeId="playlist-detail"
+                      playlistId={
+                        isFavoritesView
+                          ? "__favorites__"
+                          : activePlaylist?.id || null
+                      }
                       onRemoveFromList={
                         activePlaylist
                           ? () =>

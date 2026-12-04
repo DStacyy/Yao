@@ -1,6 +1,6 @@
 [package]
 name = "yao"
-version = "1.0.0"
+version = "1.0.1"
 description = "Yao — Local-First Desktop MP3 & Music Player"
 authors = ["Yao Contributors"]
 edition = "2021"

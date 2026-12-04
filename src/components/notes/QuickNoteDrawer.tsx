@@ -1,4 +1,4 @@
-import React from "react";
+import React, { useEffect, useState } from "react";
 import {
   X,
   Plus,
@@ -26,9 +26,27 @@ export const QuickNoteDrawer: React.FC = () => {
     currentTrack,
     openNoteLinkedTrack,
     setActivePage,
+    settings,
   } = useYao();
 
-  if (!quickNoteOpen) return null;
+  const [rendered, setRendered] = useState(quickNoteOpen);
+  const [closing, setClosing] = useState(false);
+
+  useEffect(() => {
+    if (quickNoteOpen) {
+      setRendered(true);
+      setClosing(false);
+    } else if (rendered) {
+      setClosing(true);
+      const t = window.setTimeout(() => {
+        setRendered(false);
+        setClosing(false);
+      }, settings.animationLevel === "none" ? 0 : 160);
+      return () => window.clearTimeout(t);
+    }
+  }, [quickNoteOpen, rendered, settings.animationLevel]);
+
+  if (!rendered) return null;
 
   const activeNote = notes[0] || null;
 
@@ -54,7 +72,11 @@ export const QuickNoteDrawer: React.FC = () => {
   };
 
   return (
-    <div className="yao-quick-note-drawer" role="dialog" aria-label="Quick Mini Note">
+    <div
+      className={`yao-quick-note-drawer ${closing ? "is-closing" : ""}`}
+      role="dialog"
+      aria-label="Quick Mini Note"
+    >
       <div className="yao-qn-header">
         <div className="yao-qn-head-left">
           <span className="yao-qn-title">Quick Mini Note</span>

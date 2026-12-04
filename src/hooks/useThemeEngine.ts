@@ -100,12 +100,20 @@ export function applyAppearanceToDocument(
   const highContrast = settings.textContrast === "high";
 
   // Colors & Contrast
+  const borderStrength = settings.borderlessMode
+    ? 0
+    : Math.max(0, Math.min(1, settings.borderOpacity ?? 0.42));
+
   root.style.setProperty("--yao-bg", settings.backgroundColor);
   root.style.setProperty(
     "--yao-bg-rgb",
     `${bgRgb.r}, ${bgRgb.g}, ${bgRgb.b}`
   );
   root.style.setProperty("--yao-surface-solid", settings.surfaceColor);
+  root.style.setProperty(
+    "--yao-surface-rgb",
+    `${surfaceRgb.r}, ${surfaceRgb.g}, ${surfaceRgb.b}`
+  );
   root.style.setProperty(
     "--yao-surface",
     `rgba(${surfaceRgb.r}, ${surfaceRgb.g}, ${surfaceRgb.b}, ${effectiveOpacity})`
@@ -143,6 +151,7 @@ export function applyAppearanceToDocument(
   );
 
   if (isLight) {
+    const maxBorderAlpha = highContrast ? 0.28 : 0.18;
     root.style.setProperty("--yao-text", highContrast ? "#05070D" : "#121726");
     root.style.setProperty(
       "--yao-text-secondary",
@@ -154,10 +163,16 @@ export function applyAppearanceToDocument(
     );
     root.style.setProperty(
       "--yao-border",
-      highContrast ? "rgba(15, 23, 42, 0.24)" : "rgba(15, 23, 42, 0.10)"
+      `rgba(15, 23, 42, ${(maxBorderAlpha * borderStrength).toFixed(3)})`
+    );
+    root.style.setProperty("--yao-slider-track", "rgba(15, 23, 42, 0.11)");
+    root.style.setProperty(
+      "--yao-slider-outline",
+      `rgba(15, 23, 42, ${(0.18 * borderStrength).toFixed(3)})`
     );
     root.style.setProperty("--yao-hover", "rgba(15, 23, 42, 0.055)");
   } else {
+    const maxBorderAlpha = highContrast ? 0.26 : 0.16;
     root.style.setProperty("--yao-text", highContrast ? "#FFFFFF" : "#F1F5FB");
     root.style.setProperty(
       "--yao-text-secondary",
@@ -169,9 +184,12 @@ export function applyAppearanceToDocument(
     );
     root.style.setProperty(
       "--yao-border",
-      highContrast
-        ? "rgba(255, 255, 255, 0.20)"
-        : "rgba(255, 255, 255, 0.08)"
+      `rgba(255, 255, 255, ${(maxBorderAlpha * borderStrength).toFixed(3)})`
+    );
+    root.style.setProperty("--yao-slider-track", "rgba(255, 255, 255, 0.13)");
+    root.style.setProperty(
+      "--yao-slider-outline",
+      `rgba(255, 255, 255, ${(0.16 * borderStrength).toFixed(3)})`
     );
     root.style.setProperty("--yao-hover", "rgba(255, 255, 255, 0.055)");
   }
@@ -243,6 +261,7 @@ export function applyAppearanceToDocument(
   root.dataset.ambientGlow = settings.reduceBackgroundEffects ? "off" : "on";
   root.dataset.glassBlur = effectiveBlur > 0 ? "on" : "off";
   root.dataset.liquidGlass = effectiveLiquidGlass ? "on" : "off";
+  root.dataset.borderless = settings.borderlessMode ? "on" : "off";
   root.dataset.retroPixel = settings.retroPixelMode ? "on" : "off";
   root.dataset.density = effectiveDensity;
 }

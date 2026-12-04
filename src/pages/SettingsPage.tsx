@@ -327,6 +327,26 @@ export const SettingsPage: React.FC = () => {
             />
           </label>
 
+          <label className="yao-toggle-row">
+            <span>Frameless / Borderless Islands</span>
+            <input
+              type="checkbox"
+              checked={Boolean(settings.borderlessMode)}
+              onChange={(e) => {
+                const next = e.target.checked;
+                updateSettings({
+                  borderlessMode: next,
+                  liquidGlass: next ? false : settings.liquidGlass,
+                  borderOpacity: next
+                    ? 0
+                    : settings.borderOpacity === 0
+                    ? 0.42
+                    : settings.borderOpacity,
+                });
+              }}
+            />
+          </label>
+
           <label className="yao-field-row">
             <span>UI Spacing Density</span>
             <select
@@ -372,6 +392,33 @@ export const SettingsPage: React.FC = () => {
               onChange={(e) =>
                 updateSettings({ surfaceOpacity: Number(e.target.value) })
               }
+            />
+          </label>
+
+          <label className="yao-slider-field">
+            <div className="yao-slider-head">
+              <span>Border & Slider Outline Opacity</span>
+              <strong>
+                {settings.borderlessMode
+                  ? "0% (Borderless)"
+                  : `${Math.round((settings.borderOpacity ?? 0.42) * 100)}%`}
+              </strong>
+            </div>
+            <input
+              type="range"
+              min={0}
+              max={1}
+              step={0.02}
+              value={
+                settings.borderlessMode ? 0 : settings.borderOpacity ?? 0.42
+              }
+              onChange={(e) => {
+                const val = Number(e.target.value);
+                updateSettings({
+                  borderOpacity: val,
+                  borderlessMode: val === 0 ? settings.borderlessMode : false,
+                });
+              }}
             />
           </label>
 

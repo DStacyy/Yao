@@ -1,4 +1,4 @@
-import React, { useMemo } from "react";
+import React, { useEffect, useMemo } from "react";
 import {
   Play,
   Pause,
@@ -14,6 +14,7 @@ import {
   Music,
 } from "lucide-react";
 import { NOTE_COLORS } from "../constants/themes";
+import { useTrackSelection } from "../context/TrackSelectionContext";
 import { useYao } from "../context/YaoContext";
 import { usePlaybackClock } from "../hooks/usePlaybackClock";
 import {
@@ -93,7 +94,12 @@ export const HomePage: React.FC = () => {
     return tracks[0] || null;
   }, [currentTrack, lastSession, trackMap, tracks]);
 
+  const { registerTrackList } = useTrackSelection();
   const clockSnap = usePlaybackClock();
+
+  useEffect(() => {
+    registerTrackList("home-recent", recentTracks);
+  }, [registerTrackList, recentTracks]);
 
   const continuePos = currentTrack
     ? clockSnap.currentTime
@@ -332,6 +338,7 @@ export const HomePage: React.FC = () => {
                 track={t}
                 index={i}
                 contextTracks={recentTracks}
+                scopeId="home-recent"
                 showAlbum={false}
                 showGenre
               />

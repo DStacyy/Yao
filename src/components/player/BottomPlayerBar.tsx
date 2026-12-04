@@ -1,4 +1,4 @@
-import React from "react";
+import React, { useRef } from "react";
 import {
   Play,
   Pause,
@@ -11,7 +11,6 @@ import {
   VolumeX,
   Heart,
   ListMusic,
-  StickyNote,
   AudioWaveform,
   Maximize2,
   AlertCircle,
@@ -39,14 +38,22 @@ export const BottomPlayerBar: React.FC = () => {
     toggleShuffle,
     cycleRepeatMode,
     queuePaths,
+    nowPlayingTab,
     setNowPlayingTab,
     lyricsExpanded,
     setLyricsExpanded,
-    setQuickNoteOpen,
-    createNote,
     setSelectedArtistKey,
     setActivePage,
   } = useYao();
+
+  // Remember previous panel state before opening Queue so clicking Queue again cancels cleanly
+  const queueReturnRef = useRef<{
+    wasPanelOpen: boolean;
+    prevTab: "playing" | "queue" | "lyrics";
+  }>({
+    wasPanelOpen: true,
+    prevTab: "playing",
+  });
 
   const clockSnap = usePlaybackClock();
   const isFav = currentTrack ? favoriteSet.has(currentTrack.path) : false;
@@ -62,17 +69,36 @@ export const BottomPlayerBar: React.FC = () => {
     !settings.disableVisualizer &&
     settings.visualizerStyle !== "off";
 
-  const handleQuickLinkedNote = () => {
-    createNote({
-      title: currentTrack ? `${currentTrack.title} idea` : "",
-      linkCurrentTrack: Boolean(currentTrack),
-    });
-    setQuickNoteOpen(true);
+  const isQueueActive =
+    settings.showNowPlayingPanel && nowPlayingTab === "queue";
+
+  const handleToggleQueue = () => {
+    if (isQueueActive) {
+      if (!queueReturnRef.current.wasPanelOpen) {
+        updateSettings({ showNowPlayingPanel: false });
+      } else {
+        const restoreTab =
+          queueReturnRef.current.prevTab === "queue"
+            ? "playing"
+            : queueReturnRef.current.prevTab;
+        setNowPlayingTab(restoreTab);
+      }
+      return;
+    }
+
+    queueReturnRef.current = {
+      wasPanelOpen: settings.showNowPlayingPanel,
+      prevTab: nowPlayingTab === "queue" ? "playing" : nowPlayingTab,
+    };
+    setNowPlayingTab("queue");
+    if (!settings.showNowPlayingPanel) {
+      updateSettings({ showNowPlayingPanel: true });
+    }
   };
 
   return (
     <footer className="yao-player-bar" aria-label="Playback controls">
-      {/* Left: Track info */}
+      {/* Left: Clean Artwork + Track Title & Artist */}
       <div className="yao-player-left">
         {currentTrack ? (
           <>
@@ -114,24 +140,6 @@ export const BottomPlayerBar: React.FC = () => {
                 </div>
               )}
             </div>
-
-            <button
-              type="button"
-              className={`yao-fav-btn ${isFav ? "is-fav" : ""}`}
-              onClick={() => toggleFavorite(currentTrack.path)}
-              title={isFav ? "Remove from Favorites (L)" : "Add to Favorites (L)"}
-            >
-              <Heart size={16} fill={isFav ? "currentColor" : "none"} />
-            </button>
-
-            <button
-              type="button"
-              className="yao-icon-btn-sm"
-              onClick={handleQuickLinkedNote}
-              title="Link a Mini Note to this moment"
-            >
-              <StickyNote size={15} />
-            </button>
           </>
         ) : (
           <div className="yao-player-idle">
@@ -146,9 +154,25 @@ export const BottomPlayerBar: React.FC = () => {
         )}
       </div>
 
-      {/* Center: Transport + Progress */}
+      {/* Center: Transport (including Favorite Heart) + Progress */}
       <div className="yao-player-center">
         <div className="yao-transport-row">
+          <button
+            type="button"
+            className={`yao-ctrl-btn yao-transport-fav ${
+              isFav ? "is-fav" : ""
+            }`}
+            disabled={!currentTrack}
+            onClick={() => {
+              if (currentTrack) toggleFavorite(currentTrack.path);
+            }}
+            title={
+              isFav ? "Remove from Favorites (L)" : "Save to Favorites (L)"
+            }
+          >
+            <Heart size={15} fill={isFav ? "currentColor" : "none"} />
+          </button>
+
           <button
             type="button"
             className={`yao-ctrl-btn ${settings.shuffle ? "is-active" : ""}`}
@@ -212,6 +236,14 @@ export const BottomPlayerBar: React.FC = () => {
               className="yao-range-fill"
               style={{ width: `${Math.min(100, Math.max(0, progressPct))}%` }}
             />
+            {currentTrack && duration > 0 && (
+              <span
+                className="yao-range-thumb"
+                style={{
+                  left: `${Math.min(100, Math.max(0, progressPct))}%`,
+                }}
+              />
+            )}
             <input
               type="range"
               min={0}
@@ -228,7 +260,7 @@ export const BottomPlayerBar: React.FC = () => {
         </div>
       </div>
 
-      {/* Right: Spectrum Visualizer + Volume + Queue */}
+      {/* Right: Spectrum Visualizer + Volume + Lyrics Stage + Toggleable Queue */}
       <div className="yao-player-right">
         <SpectrumVisualizer
           isPlaying={audioSnap.isPlaying}
@@ -278,6 +310,12 @@ export const BottomPlayerBar: React.FC = () => {
                 width: `${(settings.muted ? 0 : settings.volume) * 100}%`,
               }}
             />
+            <span
+              className="yao-range-thumb"
+              style={{
+                left: `${(settings.muted ? 0 : settings.volume) * 100}%`,
+              }}
+            />
             <input
               type="range"
               min={0}
@@ -304,12 +342,9 @@ export const BottomPlayerBar: React.FC = () => {
 
         <button
           type="button"
-          className="yao-queue-pill-btn"
-          onClick={() => {
-            setNowPlayingTab("queue");
-            updateSettings({ showNowPlayingPanel: true });
-          }}
-          title="Open Playback Queue"
+          className={`yao-queue-pill-btn ${isQueueActive ? "is-active" : ""}`}
+          onClick={handleToggleQueue}
+          title={isQueueActive ? "Close Queue" : "Open Playback Queue"}
         >
           <ListMusic size={15} />
           <span>{queuePaths.length}</span>

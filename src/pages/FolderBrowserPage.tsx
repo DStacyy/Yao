@@ -248,7 +248,11 @@ export const FolderBrowserPage: React.FC = () => {
                 </p>
               </div>
             ) : (
-              <VirtualizedTrackList tracks={currentTracks} showAlbum />
+              <VirtualizedTrackList
+                tracks={currentTracks}
+                scopeId={`folder_${browseData?.currentPath || "root"}`}
+                showAlbum
+              />
             )}
           </section>
         </>

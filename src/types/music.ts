@@ -25,6 +25,7 @@ export type RepeatMode = "off" | "all" | "one";
 export type ThemePresetId =
   | "liquid"
   | "glass"
+  | "borderless"
   | "bold"
   | "solid"
   | "performance"
@@ -187,6 +188,8 @@ export interface YaoAppearanceSettings {
   density: UIDensity;
   // Material
   liquidGlass: boolean;
+  borderlessMode: boolean;
+  borderOpacity: number;
   glassmorphism: boolean;
   transparency: boolean;
   blurIntensity: number;

@@ -92,6 +92,7 @@ export const AlbumsPage: React.FC = () => {
 
         <VirtualizedTrackList
           tracks={activeAlbum.tracks}
+          scopeId={`album_${activeAlbum.key}`}
           showAlbum={false}
           showGenre
         />

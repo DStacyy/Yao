@@ -29,6 +29,13 @@ export function useKeyboardShortcuts(handlers: ShortcutHandlers): void {
         return;
       }
 
+      // Ctrl+N / Cmd+N toggles Quick Mini Note from anywhere without opening a new browser window
+      if ((e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey && e.key.toLowerCase() === "n") {
+        e.preventDefault();
+        handlers.onToggleQuickNote();
+        return;
+      }
+
       if (isEditableElement(e.target)) return;
 
       if (e.code === "Space") {

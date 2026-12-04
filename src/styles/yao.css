@@ -154,10 +154,27 @@ html[data-ambient-glow="on"] .yao-ambient-backdrop {
 
 @keyframes yaoPageEnter {
   from {
-    opacity: 0.78;
+    opacity: 0;
+    transform: translate3d(0, 7px, 0);
   }
   to {
     opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+.yao-tab-enter {
+  animation: yaoTabEnter var(--yao-anim-fast) var(--yao-ease);
+}
+
+@keyframes yaoTabEnter {
+  from {
+    opacity: 0;
+    transform: translate3d(0, 4px, 0);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
   }
 }
 
@@ -170,8 +187,9 @@ html[data-ambient-glow="on"] .yao-ambient-backdrop {
   background: var(--yao-surface);
   border-right: 1px solid var(--yao-border);
   padding: 14px 10px 10px;
-  overflow-x: hidden;
-  transition: width var(--yao-anim-panel) var(--yao-ease);
+  overflow: hidden;
+  transition: width 210ms var(--yao-ease), padding 210ms var(--yao-ease),
+    background 180ms var(--yao-ease), border-color 180ms var(--yao-ease);
 }
 
 html[data-glass-blur="on"] .yao-sidebar,
@@ -182,12 +200,13 @@ html[data-glass-blur="on"] .yao-now-playing-panel {
 }
 
 .yao-sidebar.is-compact {
-  align-items: center;
   padding-inline: 8px;
 }
 
 .yao-sidebar.is-compact .yao-sidebar-header {
   padding: 2px 0 12px;
+  display: flex;
+  justify-content: center;
 }
 
 .yao-sidebar.is-compact .yao-nav-list {
@@ -196,7 +215,6 @@ html[data-glass-blur="on"] .yao-now-playing-panel {
   min-height: 0;
   overflow-y: auto;
   overflow-x: hidden;
-  align-items: center;
 }
 
 .yao-sidebar-header {
@@ -269,13 +287,26 @@ html[data-glass-blur="on"] .yao-now-playing-panel {
   font-weight: 500;
   cursor: pointer;
   text-align: left;
+  white-space: nowrap;
+  overflow: hidden;
   transition: background var(--yao-anim-fast) var(--yao-ease),
-    color var(--yao-anim-fast) var(--yao-ease);
+    color var(--yao-anim-fast) var(--yao-ease),
+    padding 210ms var(--yao-ease),
+    gap 210ms var(--yao-ease);
+}
+
+.yao-nav-icon-slot {
+  width: 20px;
+  height: 20px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
 }
 
 .yao-sidebar.is-compact .yao-nav-btn {
-  justify-content: center;
-  padding: 10px;
+  padding: 10px 18px;
+  gap: 0;
 }
 
 .yao-nav-btn:hover {
@@ -296,6 +327,19 @@ html[data-glass-blur="on"] .yao-now-playing-panel {
 
 .yao-nav-label {
   flex: 1;
+  min-width: 0;
+  opacity: 1;
+  transform: translateX(0);
+  transition: opacity 150ms var(--yao-ease), transform 180ms var(--yao-ease);
+}
+
+.yao-sidebar.is-compact .yao-nav-label,
+.yao-sidebar.is-compact .yao-nav-badge {
+  opacity: 0;
+  max-width: 0;
+  overflow: hidden;
+  pointer-events: none;
+  transform: translateX(-6px);
 }
 
 .yao-nav-badge {
@@ -304,6 +348,7 @@ html[data-glass-blur="on"] .yao-now-playing-panel {
   border-radius: var(--yao-ctrl-radius);
   background: var(--yao-surface-elevated);
   color: var(--yao-text-secondary);
+  transition: opacity 140ms var(--yao-ease);
 }
 
 .yao-sidebar-playlists {
@@ -314,6 +359,21 @@ html[data-glass-blur="on"] .yao-now-playing-panel {
   flex-direction: column;
   flex: 1;
   min-height: 0;
+  opacity: 1;
+  transform: translateX(0);
+  transition: opacity 160ms var(--yao-ease), transform 200ms var(--yao-ease),
+    margin 200ms var(--yao-ease), padding 200ms var(--yao-ease);
+}
+
+.yao-sidebar.is-compact .yao-sidebar-playlists {
+  opacity: 0;
+  max-height: 0;
+  margin-top: 0;
+  padding-top: 0;
+  border-top-color: transparent;
+  overflow: hidden;
+  pointer-events: none;
+  transform: translateX(-8px);
 }
 
 .yao-sidebar-section-head {
@@ -760,6 +820,16 @@ html[data-glass-blur="on"] .yao-now-playing-panel {
 .yao-ctrl-btn.is-active {
   color: var(--yao-accent);
 }
+.yao-transport-fav.is-fav {
+  color: var(--yao-danger);
+}
+.yao-transport-fav:hover:not(:disabled) {
+  color: var(--yao-danger);
+}
+.yao-ctrl-btn:disabled {
+  opacity: 0.35;
+  cursor: not-allowed;
+}
 
 .yao-play-fab {
   width: 38px;
@@ -801,12 +871,18 @@ html[data-glass-blur="on"] .yao-now-playing-panel {
 .yao-range-wrap,
 .yao-vol-slider-wrap {
   position: relative;
-  height: 5px;
+  height: 4px;
   border-radius: var(--yao-ctrl-radius);
-  background: var(--yao-border);
+  background: var(--yao-slider-track, rgba(255, 255, 255, 0.13));
+  box-shadow: inset 0 0 0 1px var(--yao-slider-outline, rgba(255, 255, 255, 0.06));
   flex: 1;
   display: flex;
   align-items: center;
+  transition: height 120ms var(--yao-ease), background 120ms ease;
+}
+.yao-range-wrap:hover,
+.yao-vol-slider-wrap:hover {
+  height: 6px;
 }
 .yao-vol-slider-wrap {
   width: 78px;
@@ -821,13 +897,29 @@ html[data-glass-blur="on"] .yao-now-playing-panel {
   border-radius: var(--yao-ctrl-radius);
   pointer-events: none;
 }
+.yao-range-thumb {
+  position: absolute;
+  top: 50%;
+  width: 11px;
+  height: 11px;
+  border-radius: 50%;
+  background: var(--yao-text);
+  transform: translate(-50%, -50%) scale(0);
+  pointer-events: none;
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.4);
+  transition: transform 120ms var(--yao-ease);
+}
+.yao-range-wrap:hover .yao-range-thumb,
+.yao-vol-slider-wrap:hover .yao-range-thumb {
+  transform: translate(-50%, -50%) scale(1);
+}
 .yao-range-input {
   position: relative;
   width: 100%;
   margin: 0;
   opacity: 0;
   cursor: pointer;
-  height: 16px;
+  height: 18px;
 }
 
 .yao-player-right {
@@ -854,9 +946,15 @@ html[data-glass-blur="on"] .yao-now-playing-panel {
   font-size: 12px;
   font-weight: 600;
   cursor: pointer;
+  transition: border-color 140ms ease, background 140ms ease, color 140ms ease;
 }
 .yao-queue-pill-btn:hover {
   border-color: var(--yao-accent);
+}
+.yao-queue-pill-btn.is-active {
+  background: var(--yao-accent-soft);
+  border-color: rgba(var(--yao-accent-rgb), 0.55);
+  color: var(--yao-accent);
 }
 
 .yao-visualizer-canvas {
@@ -864,7 +962,7 @@ html[data-glass-blur="on"] .yao-now-playing-panel {
   flex-shrink: 0;
 }
 
-/* ================= NOW PLAYING RIGHT PANEL ================= */
+/* ================= NOW PLAYING RIGHT PANEL (PROGRESSIVE SLIDE) ================= */
 .yao-now-playing-panel {
   width: 312px;
   flex-shrink: 0;
@@ -873,6 +971,30 @@ html[data-glass-blur="on"] .yao-now-playing-panel {
   background: var(--yao-surface);
   border-left: 1px solid var(--yao-border);
   overflow: hidden;
+  opacity: 1;
+  transition: width 220ms var(--yao-ease), opacity 170ms var(--yao-ease),
+    border-color 190ms var(--yao-ease);
+}
+
+.yao-now-playing-panel.is-collapsed {
+  width: 0 !important;
+  opacity: 0;
+  border-left-width: 0;
+  pointer-events: none;
+}
+
+.yao-np-inner {
+  width: 312px;
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  flex-shrink: 0;
+  transform: translate3d(0, 0, 0);
+  transition: transform 220ms var(--yao-ease);
+}
+
+.yao-now-playing-panel.is-collapsed .yao-np-inner {
+  transform: translate3d(18px, 0, 0);
 }
 
 .yao-np-header {
@@ -912,17 +1034,33 @@ html[data-glass-blur="on"] .yao-now-playing-panel {
 }
 
 .yao-np-art-stage {
+  position: relative;
   width: 100%;
   aspect-ratio: 1 / 1;
   border-radius: var(--yao-card-radius);
-  overflow: hidden;
-  transition: transform 140ms ease, box-shadow 140ms ease;
+  overflow: visible;
+}
+.yao-np-art-glow {
+  position: absolute;
+  inset: 8px;
+  border-radius: var(--yao-card-radius);
+  background: radial-gradient(
+    circle at 50% 50%,
+    rgba(var(--yao-accent-rgb), 0.72),
+    transparent 72%
+  );
+  filter: blur(22px);
+  z-index: 0;
+  pointer-events: none;
+  transition: opacity 150ms linear;
 }
 .yao-np-art-stage.is-compact-art {
   width: 72%;
   margin: 0 auto;
 }
 .yao-np-artwork {
+  position: relative;
+  z-index: 1;
   width: 100%;
   height: 100%;
 }
@@ -2223,6 +2361,12 @@ html[data-glass-blur="on"] .yao-now-playing-panel {
   flex-direction: column;
   gap: 10px;
   animation: yaoPageEnter var(--yao-anim-fast) var(--yao-ease);
+  transition: opacity 160ms var(--yao-ease), transform 160ms var(--yao-ease);
+}
+.yao-quick-note-drawer.is-closing {
+  opacity: 0;
+  transform: translate3d(0, 8px, 0) scale(0.98);
+  pointer-events: none;
 }
 .yao-qn-header {
   display: flex;
@@ -2408,9 +2552,34 @@ html[data-glass-blur="on"] .yao-now-playing-panel {
   font-size: 12.5px;
 }
 .yao-slider-field input[type="range"] {
+  -webkit-appearance: none;
+  appearance: none;
   width: 100%;
-  accent-color: var(--yao-accent);
+  height: 5px;
+  margin: 6px 0 4px;
+  border-radius: 999px;
+  background: var(--yao-slider-track, rgba(255, 255, 255, 0.13));
+  box-shadow: inset 0 0 0 1px var(--yao-slider-outline, rgba(255, 255, 255, 0.06));
+  outline: none;
   cursor: pointer;
+}
+.yao-slider-field input[type="range"]::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  background: var(--yao-accent);
+  border: none;
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.35);
+  transition: transform 120ms var(--yao-ease);
+}
+.yao-slider-field input[type="range"]:hover::-webkit-slider-thumb {
+  transform: scale(1.14);
+}
+.yao-slider-field input[type="range"]:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
 }
 
 .yao-format-grid {
@@ -2589,6 +2758,9 @@ html[data-glass-blur="on"] .yao-now-playing-panel {
   .yao-now-playing-panel {
     width: 276px;
   }
+  .yao-np-inner {
+    width: 276px;
+  }
 }
 
 @media (max-width: 1024px) {
@@ -2614,17 +2786,25 @@ html[data-glass-blur="on"] .yao-now-playing-panel {
   color: #ffffff;
   background: #070b14;
   overflow: hidden;
-  animation: yaoAmFadeIn var(--yao-anim-panel) var(--yao-ease);
+  will-change: opacity, transform;
+  animation: yaoAmFadeIn 260ms var(--yao-ease);
+  transition: opacity 220ms var(--yao-ease), transform 220ms var(--yao-ease);
+}
+
+.yao-am-overlay.is-closing {
+  opacity: 0;
+  transform: translate3d(0, 14px, 0) scale(0.982);
+  pointer-events: none;
 }
 
 @keyframes yaoAmFadeIn {
   from {
     opacity: 0;
-    transform: scale(0.985);
+    transform: translate3d(0, 14px, 0) scale(0.982);
   }
   to {
     opacity: 1;
-    transform: scale(1);
+    transform: translate3d(0, 0, 0) scale(1);
   }
 }
 
@@ -3282,4 +3462,359 @@ html[data-liquid-glass="on"] .yao-range-fill {
 
 html[data-liquid-glass="on"] .yao-page {
   animation: yaoLiquidPageMorph var(--yao-anim-std) var(--yao-ease);
+}
+
+
+/* ================= TRACK SELECTION & PORTAL CONTEXT MENU ================= */
+.yao-track-row {
+  cursor: default;
+  border: 1px solid transparent;
+}
+
+.yao-track-row.is-selected {
+  background: rgba(var(--yao-accent-rgb), 0.16);
+  border-color: rgba(var(--yao-accent-rgb), 0.34);
+}
+
+.yao-track-row.is-selected:hover {
+  background: rgba(var(--yao-accent-rgb), 0.21);
+}
+
+.yao-track-row.is-active.is-selected {
+  background: rgba(var(--yao-accent-rgb), 0.24);
+  border-color: rgba(var(--yao-accent-rgb), 0.5);
+}
+
+.yao-track-num-btn {
+  border-radius: 6px;
+}
+
+.yao-track-num-btn:hover {
+  background: rgba(var(--yao-accent-rgb), 0.18);
+  color: var(--yao-accent);
+}
+
+.yao-track-num-btn:hover .yao-track-play-hover {
+  color: var(--yao-accent);
+  transform: scale(1.08);
+}
+
+/* Global Single-Instance Portal Context Menu (immune to row overflow/stacking) */
+.yao-portal-context-menu {
+  position: fixed;
+  z-index: 9999;
+  pointer-events: auto;
+  min-width: 224px;
+  max-width: 268px;
+  padding: 6px;
+  border-radius: var(--yao-card-radius);
+  background: var(--yao-surface-solid);
+  border: 1px solid var(--yao-border);
+  box-shadow: 0 18px 44px rgba(0, 0, 0, 0.52),
+    0 0 0 1px rgba(255, 255, 255, 0.05);
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  animation: yaoCtxPop 120ms var(--yao-ease);
+}
+
+html[data-liquid-glass="on"] .yao-portal-context-menu,
+html[data-liquid-glass="on"] .yao-ctx-submenu {
+  background: var(--yao-surface-elevated);
+  backdrop-filter: blur(28px) saturate(190%);
+  -webkit-backdrop-filter: blur(28px) saturate(190%);
+  border-color: rgba(255, 255, 255, 0.18);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.28),
+    0 20px 48px rgba(0, 0, 0, 0.5);
+}
+
+@keyframes yaoCtxPop {
+  from {
+    opacity: 0;
+    transform: scale(0.96);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+
+.yao-ctx-header {
+  padding: 6px 10px 7px;
+  border-bottom: 1px solid var(--yao-border);
+  margin-bottom: 3px;
+}
+
+.yao-ctx-song-head {
+  font-size: 12.5px;
+  min-width: 0;
+}
+
+.yao-ctx-badge {
+  display: inline-block;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: var(--yao-accent-soft);
+  color: var(--yao-accent);
+  font-size: 11.5px;
+  font-weight: 700;
+}
+
+.yao-ctx-sep {
+  height: 1px;
+  background: var(--yao-border);
+  margin: 3px 6px;
+}
+
+.yao-ctx-item {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  width: 100%;
+  padding: 7px 10px;
+  border: none;
+  border-radius: calc(var(--yao-btn-radius) * 0.8);
+  background: transparent;
+  color: var(--yao-text);
+  font-size: 12.5px;
+  font-weight: 500;
+  text-align: left;
+  cursor: pointer;
+}
+
+.yao-ctx-item:hover {
+  background: var(--yao-accent-soft);
+  color: var(--yao-text);
+}
+
+.yao-ctx-item svg {
+  color: var(--yao-text-secondary);
+  flex-shrink: 0;
+}
+
+.yao-ctx-item:hover svg {
+  color: var(--yao-accent);
+}
+
+.yao-ctx-has-sub {
+  justify-content: space-between;
+}
+
+.yao-ctx-item-left {
+  display: inline-flex;
+  align-items: center;
+  gap: 9px;
+}
+
+.yao-ctx-kbd {
+  margin-left: auto;
+  font-family: inherit;
+  font-size: 10.5px;
+  font-weight: 600;
+  color: var(--yao-text-muted);
+  padding: 1px 5px;
+  border-radius: 4px;
+  border: 1px solid var(--yao-border);
+}
+
+.yao-ctx-submenu-wrap {
+  position: relative;
+}
+
+.yao-ctx-submenu {
+  position: absolute;
+  top: -4px;
+  min-width: 205px;
+  max-width: 240px;
+  padding: 6px;
+  border-radius: var(--yao-card-radius);
+  background: var(--yao-surface-solid);
+  border: 1px solid var(--yao-border);
+  box-shadow: 0 18px 42px rgba(0, 0, 0, 0.52);
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  z-index: 10000;
+}
+
+.yao-ctx-submenu.is-right {
+  left: calc(100% + 4px);
+}
+
+.yao-ctx-submenu.is-left {
+  right: calc(100% + 4px);
+}
+
+.yao-ctx-submenu-scroll {
+  max-height: 220px;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.yao-ctx-accent {
+  color: var(--yao-accent) !important;
+  font-weight: 600;
+}
+
+.yao-ctx-accent svg {
+  color: var(--yao-accent) !important;
+}
+
+.yao-ctx-empty-note {
+  padding: 8px 10px;
+  font-size: 11.5px;
+  color: var(--yao-text-muted);
+}
+
+
+/* ================= BOLD BORDERLESS (SPOTIFY-INSPIRED FRAMELESS ISLANDS) ================= */
+html[data-borderless="on"] .yao-app-shell {
+  background: #000000;
+  padding: 8px 8px 0 8px;
+  gap: 8px;
+}
+
+html[data-borderless="on"] .yao-ambient-backdrop {
+  opacity: 0 !important;
+}
+
+html[data-borderless="on"] .yao-upper-workspace {
+  gap: 8px;
+}
+
+html[data-borderless="on"] .yao-sidebar {
+  border-right: none;
+  border-radius: var(--yao-radius);
+  background: #121216;
+}
+
+html[data-borderless="on"] .yao-center-column {
+  border-radius: var(--yao-radius);
+  overflow: hidden;
+  background: linear-gradient(
+    180deg,
+    rgba(var(--yao-accent-rgb), 0.28) 0%,
+    rgba(var(--yao-surface-rgb), 0.96) 240px,
+    #121216 440px
+  );
+}
+
+html[data-borderless="on"][data-theme-mode="light"] .yao-app-shell {
+  background: #e5e8f0;
+}
+
+html[data-borderless="on"][data-theme-mode="light"] .yao-sidebar {
+  background: #ffffff;
+}
+
+html[data-borderless="on"][data-theme-mode="light"] .yao-center-column {
+  background: linear-gradient(
+    180deg,
+    rgba(var(--yao-accent-rgb), 0.2) 0%,
+    #f6f7fb 240px,
+    #ffffff 440px
+  );
+}
+
+html[data-borderless="on"] .yao-topbar {
+  background: transparent;
+  border-bottom: none;
+}
+
+html[data-borderless="on"] .yao-now-playing-panel {
+  border-left: none;
+  border-radius: var(--yao-radius);
+  background: #121216;
+}
+
+html[data-borderless="on"][data-theme-mode="light"] .yao-now-playing-panel {
+  background: #ffffff;
+}
+
+html[data-borderless="on"] .yao-player-bar {
+  border-top: none;
+  background: #000000;
+  padding-inline: 12px;
+}
+
+html[data-borderless="on"][data-theme-mode="light"] .yao-player-bar {
+  background: #e5e8f0;
+}
+
+/* Strip all internal borders for true frameless Bold Borderless aesthetic */
+html[data-borderless="on"] .yao-continue-card,
+html[data-borderless="on"] .yao-stat-card,
+html[data-borderless="on"] .yao-mix-card,
+html[data-borderless="on"] .yao-media-card,
+html[data-borderless="on"] .yao-genre-card,
+html[data-borderless="on"] .yao-track-list-card,
+html[data-borderless="on"] .yao-settings-card,
+html[data-borderless="on"] .yao-detail-hero,
+html[data-borderless="on"] .yao-pl-Master,
+html[data-borderless="on"] .yao-folder-mgr-card,
+html[data-borderless="on"] .yao-subfolder-card,
+html[data-borderless="on"] .yao-np-lyrics-card,
+html[data-borderless="on"] .yao-home-notes-empty,
+html[data-borderless="on"] .yao-empty-card,
+html[data-borderless="on"] .yao-field-row,
+html[data-borderless="on"] .yao-toggle-row,
+html[data-borderless="on"] .yao-slider-field,
+html[data-borderless="on"] .yao-preset-card,
+html[data-borderless="on"] .yao-palette-chip,
+html[data-borderless="on"] .yao-format-card,
+html[data-borderless="on"] .yao-json-pill,
+html[data-borderless="on"] .yao-search-wrap,
+html[data-borderless="on"] .yao-pill-tabs,
+html[data-borderless="on"] .yao-queue-pill-btn,
+html[data-borderless="on"] .yao-btn-subtle,
+html[data-borderless="on"] .yao-select-sm,
+html[data-borderless="on"] .yao-chip-toggle,
+html[data-borderless="on"] .yao-view-switch,
+html[data-borderless="on"] .yao-path-bar,
+html[data-borderless="on"] .yao-root-pill,
+html[data-borderless="on"] .yao-song-picker-box,
+html[data-borderless="on"] .yao-note-card,
+html[data-borderless="on"] .yao-home-note-preview {
+  border-color: transparent !important;
+}
+
+html[data-borderless="on"] .yao-np-header,
+html[data-borderless="on"] .yao-sidebar-playlists,
+html[data-borderless="on"] .yao-sidebar-footer {
+  border-color: rgba(255, 255, 255, 0.04);
+}
+
+html[data-borderless="on"] .yao-continue-card,
+html[data-borderless="on"] .yao-mix-card,
+html[data-borderless="on"] .yao-media-card,
+html[data-borderless="on"] .yao-track-list-card,
+html[data-borderless="on"] .yao-settings-card,
+html[data-borderless="on"] .yao-detail-hero,
+html[data-borderless="on"] .yao-pl-Master,
+html[data-borderless="on"] .yao-np-lyrics-card,
+html[data-borderless="on"] .yao-empty-card {
+  background: rgba(255, 255, 255, 0.05);
+}
+
+html[data-borderless="on"][data-theme-mode="light"] .yao-continue-card,
+html[data-borderless="on"][data-theme-mode="light"] .yao-mix-card,
+html[data-borderless="on"][data-theme-mode="light"] .yao-media-card,
+html[data-borderless="on"][data-theme-mode="light"] .yao-track-list-card,
+html[data-borderless="on"][data-theme-mode="light"] .yao-settings-card,
+html[data-borderless="on"][data-theme-mode="light"] .yao-detail-hero,
+html[data-borderless="on"][data-theme-mode="light"] .yao-pl-Master,
+html[data-borderless="on"][data-theme-mode="light"] .yao-np-lyrics-card,
+html[data-borderless="on"][data-theme-mode="light"] .yao-empty-card {
+  background: rgba(15, 23, 42, 0.045);
+}
+
+html[data-borderless="on"] .yao-media-card:hover,
+html[data-borderless="on"] .yao-mix-card:hover {
+  background: rgba(255, 255, 255, 0.09);
+}
+
+html[data-borderless="on"] .yao-preset-card.is-active {
+  box-shadow: 0 0 0 2px var(--yao-accent);
 }

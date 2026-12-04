@@ -6,6 +6,7 @@ import { QuickNoteDrawer } from "./components/notes/QuickNoteDrawer";
 import { BottomPlayerBar } from "./components/player/BottomPlayerBar";
 import { ExpandedLyricsOverlay } from "./components/player/ExpandedLyricsOverlay";
 import { NowPlayingPanel } from "./components/player/NowPlayingPanel";
+import { TrackSelectionProvider } from "./context/TrackSelectionContext";
 import { YaoProvider, useYao } from "./context/YaoContext";
 import { useKeyboardShortcuts } from "./hooks/useKeyboardShortcuts";
 import { setWindowFullscreen } from "./services/tauriBridge";
@@ -129,7 +130,9 @@ const YaoShell: React.FC = () => {
 export const App: React.FC = () => {
   return (
     <YaoProvider>
-      <YaoShell />
+      <TrackSelectionProvider>
+        <YaoShell />
+      </TrackSelectionProvider>
     </YaoProvider>
   );
 };

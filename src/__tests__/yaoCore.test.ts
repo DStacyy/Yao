@@ -174,6 +174,15 @@ describe("Yao Theme & Performance Engine", () => {
     expect(dataset.glassBlur).toBe("on");
     expect(fakeStyleMap.get("--yao-blur")).toBe("32px");
 
+    // Verify Bold Borderless removes borders and enables data-borderless
+    const borderlessSettings = {
+      ...DEFAULT_APPEARANCE_SETTINGS,
+      ...THEME_PRESETS.borderless.patch,
+    };
+    applyAppearanceToDocument(borderlessSettings, false);
+    expect(dataset.borderless).toBe("on");
+    expect(fakeStyleMap.get("--yao-border")).toBe("rgba(255, 255, 255, 0.000)");
+
     // Verify Light/Dark palette separation preserves mode brightness
     for (const pal of COLOR_PALETTES) {
       expect(isLightHexColor(pal.light.bg)).toBe(true);

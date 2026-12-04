@@ -72,7 +72,11 @@ export const GenresPage: React.FC = () => {
           </div>
         </div>
 
-        <VirtualizedTrackList tracks={activeGenre.tracks} showAlbum />
+        <VirtualizedTrackList
+          tracks={activeGenre.tracks}
+          scopeId={`genre_${activeGenre.key}`}
+          showAlbum
+        />
       </div>
     );
   }

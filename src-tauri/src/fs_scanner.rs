@@ -118,7 +118,7 @@ pub fn scan_library(req: &LibraryScanRequest, artwork_cache_dir: &Path) -> Libra
             if cached.size_bytes == size_bytes
                 && cached.modified_ms == modified_ms
                 && artwork_still_valid
-                && cached.lyrics_schema_v >= 2
+                && cached.lyrics_schema_v >= 3
             {
                 tracks.push(cached.clone());
                 reused_cache_count += 1;

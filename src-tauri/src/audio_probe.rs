@@ -9,7 +9,7 @@ use crate::models::{LyricsPayload, TrackMetadata};
 use crate::storage::normalize_path_str;
 
 pub const SUPPORTED_AUDIO_EXTENSIONS: &[&str] =
-    &["mp3", "wav", "flac", "m4a", "aac", "ogg", "opus"];
+    &["mp3", "wav", "flac", "m4a", "aac", "ogg", "opus", "webm"];
 
 #[derive(Default)]
 struct RawTags {
@@ -412,14 +412,7 @@ pub fn probe_audio_file(
 
     let mut raw = RawTags::default();
     if let Ok(mut file) = File::open(path) {
-        match ext.as_str() {
-            "MP3" | "AAC" => parse_mp3_file(&mut file, size_bytes, &mut raw),
-            "FLAC" => parse_flac_file(&mut file, &mut raw),
-            "WAV" => parse_wav_file(&mut file, &mut raw),
-            "M4A" => parse_mp4_file(&mut file, size_bytes, &mut raw),
-            "OGG" | "OPUS" => parse_ogg_file(&mut file, size_bytes, &mut raw),
-            _ => {}
-        }
+        dispatch_container_probe(&mut file, size_bytes, &ext, &mut raw);
     }
 
     let stem = path
@@ -475,7 +468,7 @@ pub fn probe_audio_file(
         added_at_ms: existing_added_at_ms.unwrap_or_else(now_unix_ms),
         artwork_path,
         has_local_lyrics,
-        lyrics_schema_v: 2,
+        lyrics_schema_v: 3,
     })
 }
 
@@ -498,14 +491,7 @@ pub fn load_lyrics_for_track(path: &Path) -> LyricsPayload {
                 .unwrap_or("")
                 .to_ascii_uppercase();
             let mut raw = RawTags::default();
-            match ext.as_str() {
-                "MP3" | "AAC" => parse_mp3_file(&mut file, meta.len(), &mut raw),
-                "FLAC" => parse_flac_file(&mut file, &mut raw),
-                "WAV" => parse_wav_file(&mut file, &mut raw),
-                "M4A" => parse_mp4_file(&mut file, meta.len(), &mut raw),
-                "OGG" | "OPUS" => parse_ogg_file(&mut file, meta.len(), &mut raw),
-                _ => {}
-            }
+            dispatch_container_probe(&mut file, meta.len(), &ext, &mut raw);
             if let Some(raw_embedded) = clean_non_empty(raw.embedded_lyrics) {
                 if let Some((cleaned, is_synced)) = sanitize_and_validate_lyrics(&raw_embedded) {
                     return LyricsPayload {
@@ -1005,14 +991,34 @@ fn estimate_mpeg_duration(buf: &[u8], audio_bytes: u64) -> Option<f64> {
 // ======================= FLAC =======================
 
 fn parse_flac_file(file: &mut File, out: &mut RawTags) {
+    if file.seek(SeekFrom::Start(0)).is_err() {
+        return;
+    }
+    let mut start_offset = 0u64;
+    let mut head10 = [0u8; 10];
+    if file.read_exact(&mut head10).is_err() {
+        return;
+    }
+    // Some taggers prepend an ID3v2 tag before the fLaC stream marker
+    if &head10[0..3] == b"ID3" {
+        let tag_size = synchsafe_to_u32(&head10[6..10]) as usize;
+        let total_id3 = (10 + tag_size).min(12 * 1024 * 1024);
+        let mut id3_buf = vec![0u8; total_id3];
+        if file.seek(SeekFrom::Start(0)).is_ok() && file.read_exact(&mut id3_buf).is_ok() {
+            parse_id3v2_block(&id3_buf, out);
+        }
+        start_offset = (10 + tag_size) as u64;
+    }
+
     let mut magic = [0u8; 4];
-    if file.seek(SeekFrom::Start(0)).is_err() || file.read_exact(&mut magic).is_err() {
+    if file.seek(SeekFrom::Start(start_offset)).is_err() || file.read_exact(&mut magic).is_err() {
         return;
     }
     if &magic != b"fLaC" {
         return;
     }
 
+    let mut found_front_cover = false;
     loop {
         let mut block_hdr = [0u8; 4];
         if file.read_exact(&mut block_hdr).is_err() {
@@ -1048,8 +1054,13 @@ fn parse_flac_file(file: &mut File, out: &mut RawTags) {
                 }
                 4 => parse_vorbis_comments(&data, out),
                 6 => {
-                    if out.artwork_bytes.is_none() {
-                        out.artwork_bytes = parse_flac_picture_block(&data);
+                    if let Some((pic_type, img_bytes)) = parse_flac_picture_block_typed(&data) {
+                        if out.artwork_bytes.is_none() || (!found_front_cover && pic_type == 3) {
+                            if pic_type == 3 {
+                                found_front_cover = true;
+                            }
+                            out.artwork_bytes = Some(img_bytes);
+                        }
                     }
                 }
                 _ => {}
@@ -1060,6 +1071,22 @@ fn parse_flac_file(file: &mut File, out: &mut RawTags) {
             break;
         }
     }
+}
+
+fn decode_flexible_base64(raw: &str) -> Option<Vec<u8>> {
+    let cleaned: String = raw.chars().filter(|c| !c.is_ascii_whitespace()).collect();
+    if cleaned.is_empty() {
+        return None;
+    }
+    base64::engine::general_purpose::STANDARD
+        .decode(&cleaned)
+        .or_else(|_| {
+            base64::engine::general_purpose::STANDARD_NO_PAD.decode(cleaned.trim_end_matches('='))
+        })
+        .or_else(|_| {
+            base64::engine::general_purpose::URL_SAFE_NO_PAD.decode(cleaned.trim_end_matches('='))
+        })
+        .ok()
 }
 
 fn parse_vorbis_comments(data: &[u8], out: &mut RawTags) {
@@ -1074,7 +1101,11 @@ fn parse_vorbis_comments(data: &[u8], out: &mut RawTags) {
     let count = u32::from_le_bytes([data[pos], data[pos + 1], data[pos + 2], data[pos + 3]]) as usize;
     pos += 4;
 
-    for _ in 0..count.min(256) {
+    let mut artists: Vec<String> = Vec::new();
+    let mut performer_fallback: Option<String> = None;
+    let mut found_front_cover = false;
+
+    for _ in 0..count.min(512) {
         if pos + 4 > data.len() {
             break;
         }
@@ -1090,20 +1121,77 @@ fn parse_vorbis_comments(data: &[u8], out: &mut RawTags) {
             let key = k.trim().to_ascii_uppercase();
             let val = v.trim().to_string();
             match key.as_str() {
-                "TITLE" => out.title = clean_non_empty(Some(val)),
-                "ARTIST" => out.artist = clean_non_empty(Some(val)),
-                "ALBUM" => out.album = clean_non_empty(Some(val)),
-                "ALBUMARTIST" | "ALBUM ARTIST" => out.album_artist = clean_non_empty(Some(val)),
-                "GENRE" => out.genre = normalize_genre(&val),
-                "TRACKNUMBER" => out.track_number = parse_leading_u32(&val),
-                "DATE" | "YEAR" => out.year = parse_leading_u32(&val),
-                "LYRICS" | "UNSYNCEDLYRICS" => out.embedded_lyrics = clean_non_empty(Some(val)),
+                "TITLE" => {
+                    if let Some(clean) = clean_non_empty(Some(val)) {
+                        out.title = Some(clean);
+                    }
+                }
+                "ARTIST" => {
+                    if let Some(clean) = clean_non_empty(Some(val)) {
+                        if !artists.iter().any(|a| a.eq_ignore_ascii_case(&clean)) {
+                            artists.push(clean);
+                        }
+                    }
+                }
+                "PERFORMER" | "AUTHOR" => {
+                    if performer_fallback.is_none() {
+                        performer_fallback = clean_non_empty(Some(val));
+                    }
+                }
+                "ALBUM" => {
+                    if let Some(clean) = clean_non_empty(Some(val)) {
+                        out.album = Some(clean);
+                    }
+                }
+                "ALBUMARTIST" | "ALBUM ARTIST" | "ALBUM_ARTIST" => {
+                    if let Some(clean) = clean_non_empty(Some(val)) {
+                        out.album_artist = Some(clean);
+                    }
+                }
+                "GENRE" => {
+                    if let Some(g) = normalize_genre(&val) {
+                        out.genre = Some(g);
+                    }
+                }
+                "TRACKNUMBER" | "TRACK" => {
+                    if let Some(tn) = parse_leading_u32(&val) {
+                        out.track_number = Some(tn);
+                    }
+                }
+                "DATE" | "YEAR" | "ORIGINALDATE" => {
+                    if out.year.is_none() {
+                        out.year = parse_leading_u32(&val);
+                    }
+                }
+                "LYRICS" | "UNSYNCEDLYRICS" => {
+                    if out.embedded_lyrics.is_none() {
+                        out.embedded_lyrics = clean_non_empty(Some(val));
+                    }
+                }
                 "METADATA_BLOCK_PICTURE" => {
+                    if !found_front_cover {
+                        if let Some(decoded) = decode_flexible_base64(&val) {
+                            if let Some((pic_type, img_bytes)) =
+                                parse_flac_picture_block_typed(&decoded)
+                            {
+                                if out.artwork_bytes.is_none() || pic_type == 3 {
+                                    if pic_type == 3 {
+                                        found_front_cover = true;
+                                    }
+                                    out.artwork_bytes = Some(img_bytes);
+                                }
+                            }
+                        }
+                    }
+                }
+                "COVERART" => {
                     if out.artwork_bytes.is_none() {
-                        if let Ok(decoded) =
-                            base64::engine::general_purpose::STANDARD.decode(val.trim())
-                        {
-                            out.artwork_bytes = parse_flac_picture_block(&decoded);
+                        if let Some(decoded) = decode_flexible_base64(&val) {
+                            if detect_image_ext(&decoded).is_some() {
+                                out.artwork_bytes = Some(decoded);
+                            } else if let Some(slice) = find_embedded_image_slice(&decoded) {
+                                out.artwork_bytes = Some(slice.to_vec());
+                            }
                         }
                     }
                 }
@@ -1111,29 +1199,42 @@ fn parse_vorbis_comments(data: &[u8], out: &mut RawTags) {
             }
         }
     }
+
+    if !artists.is_empty() {
+        out.artist = Some(artists.join(", "));
+    } else if out.artist.is_none() {
+        out.artist = performer_fallback;
+    }
 }
 
-fn parse_flac_picture_block(data: &[u8]) -> Option<Vec<u8>> {
+fn parse_flac_picture_block_typed(data: &[u8]) -> Option<(u32, Vec<u8>)> {
     if data.len() < 32 {
-        return None;
+        return find_embedded_image_slice(data).map(|s| (0, s.to_vec()));
     }
-    let mut pos = 4usize; // picture type
-    let mime_len = u32::from_be_bytes([data[pos], data[pos + 1], data[pos + 2], data[pos + 3]]) as usize;
+    let pic_type = u32::from_be_bytes([data[0], data[1], data[2], data[3]]);
+    let mut pos = 4usize;
+    let mime_len =
+        u32::from_be_bytes([data[pos], data[pos + 1], data[pos + 2], data[pos + 3]]) as usize;
     pos = pos.saturating_add(4 + mime_len);
-    if pos + 4 > data.len() {
-        return None;
+    if pos + 4 <= data.len() {
+        let desc_len =
+            u32::from_be_bytes([data[pos], data[pos + 1], data[pos + 2], data[pos + 3]]) as usize;
+        pos = pos.saturating_add(4 + desc_len + 16); // width, height, depth, colors
+        if pos + 4 <= data.len() {
+            let img_len =
+                u32::from_be_bytes([data[pos], data[pos + 1], data[pos + 2], data[pos + 3]])
+                    as usize;
+            pos += 4;
+            if img_len > 0 && pos + img_len <= data.len() {
+                let candidate = &data[pos..pos + img_len];
+                if detect_image_ext(candidate).is_some() {
+                    return Some((pic_type, candidate.to_vec()));
+                }
+            }
+        }
     }
-    let desc_len = u32::from_be_bytes([data[pos], data[pos + 1], data[pos + 2], data[pos + 3]]) as usize;
-    pos = pos.saturating_add(4 + desc_len + 16); // width, height, depth, colors
-    if pos + 4 > data.len() {
-        return None;
-    }
-    let img_len = u32::from_be_bytes([data[pos], data[pos + 1], data[pos + 2], data[pos + 3]]) as usize;
-    pos += 4;
-    if pos + img_len <= data.len() && img_len > 0 {
-        return Some(data[pos..pos + img_len].to_vec());
-    }
-    None
+    // Graceful fallback scan for JPEG/PNG/WebP header inside picture payload
+    find_embedded_image_slice(data).map(|s| (pic_type, s.to_vec()))
 }
 
 // ======================= WAV (RIFF / WAVE) =======================
@@ -1371,34 +1472,99 @@ fn extract_mp4_data_atom(item_body: &[u8]) -> Option<&[u8]> {
 // ======================= OGG Vorbis / Opus =======================
 
 fn parse_ogg_file(file: &mut File, total_size: u64, out: &mut RawTags) {
-    let head_len = 131072.min(total_size as usize);
-    let mut head = vec![0u8; head_len];
     if file.seek(SeekFrom::Start(0)).is_err() {
         return;
     }
-    let n = match file.read(&mut head) {
-        Ok(n) => n,
-        Err(_) => return,
-    };
-    let slice = &head[..n];
-    if slice.len() < 28 || &slice[0..4] != b"OggS" {
+
+    let mut start_offset = 0u64;
+    let mut head10 = [0u8; 10];
+    if file.read_exact(&mut head10).is_err() {
+        return;
+    }
+    // Handle non-standard prepended ID3v2 header if present before OggS
+    if &head10[0..3] == b"ID3" {
+        let tag_size = synchsafe_to_u32(&head10[6..10]) as usize;
+        let total_id3 = (10 + tag_size).min(12 * 1024 * 1024);
+        let mut id3_buf = vec![0u8; total_id3];
+        if file.seek(SeekFrom::Start(0)).is_ok() && file.read_exact(&mut id3_buf).is_ok() {
+            parse_id3v2_block(&id3_buf, out);
+        }
+        start_offset = (10 + tag_size) as u64;
+    }
+
+    if file.seek(SeekFrom::Start(start_offset)).is_err() {
         return;
     }
 
+    // Reassemble logical Ogg packets across multiple OggS pages (RFC 3533)
+    // so large METADATA_BLOCK_PICTURE cover art (>64 KB) and subsequent TITLE/ARTIST tags never break!
+    const MAX_COMMENT_PACKET_BYTES: usize = 16 * 1024 * 1024;
+    const MAX_HEADER_PAGES: usize = 512;
+
     let mut sample_rate: u32 = 48000;
-    for i in 0..slice.len().saturating_sub(16) {
-        if &slice[i..i + 7] == b"\x01vorbis" && i + 16 <= slice.len() {
-            sample_rate = u32::from_le_bytes([
-                slice[i + 12],
-                slice[i + 13],
-                slice[i + 14],
-                slice[i + 15],
-            ]);
-        } else if &slice[i..i + 7] == b"\x03vorbis" {
-            parse_vorbis_comments(&slice[i + 7..], out);
+    let mut opus_pre_skip: u64 = 0;
+    let mut current_packet: Vec<u8> = Vec::new();
+    let mut parsed_comments = false;
+
+    for _ in 0..MAX_HEADER_PAGES {
+        let mut page_hdr = [0u8; 27];
+        if file.read_exact(&mut page_hdr).is_err() {
             break;
-        } else if i + 8 <= slice.len() && &slice[i..i + 8] == b"OpusTags" {
-            parse_vorbis_comments(&slice[i + 8..], out);
+        }
+        if &page_hdr[0..4] != b"OggS" {
+            break;
+        }
+
+        let seg_count = page_hdr[26] as usize;
+        let mut seg_table = vec![0u8; seg_count];
+        if file.read_exact(&mut seg_table).is_err() {
+            break;
+        }
+
+        let page_body_len: usize = seg_table.iter().map(|&b| b as usize).sum();
+        if current_packet.len().saturating_add(page_body_len) > MAX_COMMENT_PACKET_BYTES {
+            break;
+        }
+
+        let mut page_body = vec![0u8; page_body_len];
+        if file.read_exact(&mut page_body).is_err() {
+            break;
+        }
+
+        let mut body_offset = 0usize;
+        for &seg_len in &seg_table {
+            let slen = seg_len as usize;
+            current_packet.extend_from_slice(&page_body[body_offset..body_offset + slen]);
+            body_offset += slen;
+
+            // In Ogg lacing, a segment < 255 marks the end of the logical packet
+            if seg_len < 255 {
+                if current_packet.len() >= 16 && &current_packet[0..7] == b"\x01vorbis" {
+                    sample_rate = u32::from_le_bytes([
+                        current_packet[12],
+                        current_packet[13],
+                        current_packet[14],
+                        current_packet[15],
+                    ]);
+                } else if current_packet.len() >= 12 && &current_packet[0..8] == b"OpusHead" {
+                    sample_rate = 48000;
+                    opus_pre_skip = u16::from_le_bytes([current_packet[10], current_packet[11]]) as u64;
+                } else if current_packet.len() >= 7 && &current_packet[0..7] == b"\x03vorbis" {
+                    parse_vorbis_comments(&current_packet[7..], out);
+                    parsed_comments = true;
+                } else if current_packet.len() >= 8 && &current_packet[0..8] == b"OpusTags" {
+                    parse_vorbis_comments(&current_packet[8..], out);
+                    parsed_comments = true;
+                }
+
+                current_packet.clear();
+                if parsed_comments {
+                    break;
+                }
+            }
+        }
+
+        if parsed_comments {
             break;
         }
     }
@@ -1422,7 +1588,8 @@ fn parse_ogg_file(file: &mut File, total_size: u64, out: &mut RawTags) {
                         tail[idx + 13],
                     ]);
                     if granule > 0 && granule != u64::MAX {
-                        out.duration_sec = Some(granule as f64 / sample_rate as f64);
+                        let effective_samples = granule.saturating_sub(opus_pre_skip);
+                        out.duration_sec = Some(effective_samples as f64 / sample_rate as f64);
                         break;
                     }
                 }
@@ -1592,4 +1759,293 @@ fn id3v1_genre_name(code: u8) -> Option<&'static str> {
         "Synthpop",
     ];
     GENRES.get(code as usize).copied()
+}
+
+
+// ======================= Magic-Byte Dispatcher & Matroska/WebM =======================
+
+fn dispatch_container_probe(file: &mut File, total_size: u64, ext: &str, out: &mut RawTags) {
+    let mut magic = [0u8; 12];
+    if file.seek(SeekFrom::Start(0)).is_ok() && file.read(&mut magic).unwrap_or(0) >= 4 {
+        if &magic[0..4] == b"OggS" {
+            parse_ogg_file(file, total_size, out);
+            return;
+        }
+        if &magic[0..4] == b"fLaC" {
+            parse_flac_file(file, out);
+            return;
+        }
+        if &magic[0..4] == b"\x1A\x45\xDF\xA3" {
+            parse_matroska_file(file, total_size, out);
+            return;
+        }
+        if &magic[0..4] == b"RIFF" && &magic[8..12] == b"WAVE" {
+            parse_wav_file(file, out);
+            return;
+        }
+        if &magic[4..8] == b"ftyp" {
+            parse_mp4_file(file, total_size, out);
+            return;
+        }
+        // Check if an ID3v2 header precedes fLaC or OggS
+        if &magic[0..3] == b"ID3" && total_size > 14 {
+            let tag_size = synchsafe_to_u32(&magic[6..10]) as u64;
+            let after = 10 + tag_size;
+            let mut inner = [0u8; 4];
+            if after + 4 <= total_size
+                && file.seek(SeekFrom::Start(after)).is_ok()
+                && file.read_exact(&mut inner).is_ok()
+            {
+                if &inner == b"fLaC" {
+                    parse_flac_file(file, out);
+                    return;
+                }
+                if &inner == b"OggS" {
+                    parse_ogg_file(file, total_size, out);
+                    return;
+                }
+            }
+            parse_mp3_file(file, total_size, out);
+            return;
+        }
+    }
+
+    match ext {
+        "MP3" | "AAC" => parse_mp3_file(file, total_size, out),
+        "FLAC" => parse_flac_file(file, out),
+        "WAV" => parse_wav_file(file, out),
+        "M4A" => parse_mp4_file(file, total_size, out),
+        "OGG" | "OPUS" => parse_ogg_file(file, total_size, out),
+        "WEBM" => parse_matroska_file(file, total_size, out),
+        _ => {}
+    }
+}
+
+fn read_ebml_id(buf: &[u8]) -> Option<(u32, usize)> {
+    if buf.is_empty() {
+        return None;
+    }
+    let b0 = buf[0];
+    let len = b0.leading_zeros() as usize + 1;
+    if len == 0 || len > 4 || buf.len() < len {
+        return None;
+    }
+    let mut id = 0u32;
+    for &b in &buf[0..len] {
+        id = (id << 8) | (b as u32);
+    }
+    Some((id, len))
+}
+
+fn read_ebml_size(buf: &[u8]) -> Option<(u64, usize)> {
+    if buf.is_empty() {
+        return None;
+    }
+    let b0 = buf[0];
+    let len = b0.leading_zeros() as usize + 1;
+    if len == 0 || len > 8 || buf.len() < len {
+        return None;
+    }
+    let mask = if len == 8 { 0 } else { (1u8 << (8 - len)) - 1 };
+    let mut size = (b0 & mask) as u64;
+    for &b in &buf[1..len] {
+        size = (size << 8) | (b as u64);
+    }
+    Some((size, len))
+}
+
+/// Parses Matroska / WebM containers (often saved with .opus/.webm extension by Android downloaders)
+/// extracting SimpleTag metadata (TITLE, ARTIST, ALBUM, GENRE, LYRICS) and AttachedFile cover art.
+fn parse_matroska_file(file: &mut File, total_size: u64, out: &mut RawTags) {
+    // Scan head (up to 4 MB for front-attached covers/tags) and tail (up to 512 KB for ffmpeg tail tags)
+    let head_len = (4 * 1024 * 1024usize).min(total_size as usize);
+    let mut head = vec![0u8; head_len];
+    if file.seek(SeekFrom::Start(0)).is_ok() {
+        if let Ok(n) = file.read(&mut head) {
+            scan_matroska_window(&head[..n], out);
+        }
+    }
+
+    if total_size > head_len as u64 {
+        let tail_len = (512 * 1024u64).min(total_size - head_len as u64) as usize;
+        let mut tail = vec![0u8; tail_len];
+        if file.seek(SeekFrom::End(-(tail_len as i64))).is_ok() {
+            if let Ok(n) = file.read(&mut tail) {
+                scan_matroska_window(&tail[..n], out);
+            }
+        }
+    }
+}
+
+fn scan_matroska_window(buf: &[u8], out: &mut RawTags) {
+    let mut i = 0usize;
+    while i + 6 < buf.len() {
+        // Matroska Tags element ID: 0x1254C367
+        if buf[i..i + 4] == [0x12, 0x54, 0xC3, 0x67] {
+            if let Some((sz, slen)) = read_ebml_size(&buf[i + 4..]) {
+                let start = i + 4 + slen;
+                let end = start.saturating_add(sz as usize).min(buf.len());
+                if start < end {
+                    parse_mkv_tags_children(&buf[start..end], out);
+                    i = end;
+                    continue;
+                }
+            }
+        }
+        // Matroska Attachments element ID: 0x1941A469
+        if out.artwork_bytes.is_none() && buf[i..i + 4] == [0x19, 0x41, 0xA4, 0x69] {
+            if let Some((sz, slen)) = read_ebml_size(&buf[i + 4..]) {
+                let start = i + 4 + slen;
+                let end = start.saturating_add(sz as usize).min(buf.len());
+                if start < end {
+                    parse_mkv_attachments(&buf[start..end], out);
+                    i = end;
+                    continue;
+                }
+            }
+        }
+        i += 1;
+    }
+}
+
+fn parse_mkv_tags_children(buf: &[u8], out: &mut RawTags) {
+    let mut pos = 0usize;
+    while pos < buf.len() {
+        let Some((id, id_len)) = read_ebml_id(&buf[pos..]) else {
+            break;
+        };
+        let Some((sz, sz_len)) = read_ebml_size(&buf[pos + id_len..]) else {
+            break;
+        };
+        let body_start = pos + id_len + sz_len;
+        let body_end = body_start.saturating_add(sz as usize).min(buf.len());
+        if body_start > body_end {
+            break;
+        }
+        let body = &buf[body_start..body_end];
+        // Tag (0x7373) -> recurse; SimpleTag (0x67C8) -> extract key/val
+        if id == 0x7373 {
+            parse_mkv_tags_children(body, out);
+        } else if id == 0x67C8 {
+            parse_mkv_simple_tag(body, out);
+        }
+        pos = body_end;
+    }
+}
+
+fn parse_mkv_simple_tag(buf: &[u8], out: &mut RawTags) {
+    let mut pos = 0usize;
+    let mut key: Option<String> = None;
+    let mut val: Option<String> = None;
+
+    while pos < buf.len() {
+        let Some((id, id_len)) = read_ebml_id(&buf[pos..]) else {
+            break;
+        };
+        let Some((sz, sz_len)) = read_ebml_size(&buf[pos + id_len..]) else {
+            break;
+        };
+        let body_start = pos + id_len + sz_len;
+        let body_end = body_start.saturating_add(sz as usize).min(buf.len());
+        if body_start > body_end {
+            break;
+        }
+        let body = &buf[body_start..body_end];
+        match id {
+            0x45A3 => {
+                // TagName
+                key = Some(String::from_utf8_lossy(body).trim().to_ascii_uppercase());
+            }
+            0x4487 => {
+                // TagString
+                val = clean_non_empty(Some(String::from_utf8_lossy(body).to_string()));
+            }
+            0x67C8 => {
+                parse_mkv_simple_tag(body, out);
+            }
+            _ => {}
+        }
+        pos = body_end;
+    }
+
+    if let (Some(k), Some(v)) = (key, val) {
+        match k.as_str() {
+            "TITLE" => {
+                if out.title.is_none() {
+                    out.title = Some(v);
+                }
+            }
+            "ARTIST" | "PERFORMER" => {
+                if out.artist.is_none() {
+                    out.artist = Some(v);
+                }
+            }
+            "ALBUM" => {
+                if out.album.is_none() {
+                    out.album = Some(v);
+                }
+            }
+            "ALBUM_ARTIST" | "ALBUMARTIST" => {
+                if out.album_artist.is_none() {
+                    out.album_artist = Some(v);
+                }
+            }
+            "GENRE" => {
+                if out.genre.is_none() {
+                    out.genre = normalize_genre(&v);
+                }
+            }
+            "PART_NUMBER" | "TRACKNUMBER" => {
+                if out.track_number.is_none() {
+                    out.track_number = parse_leading_u32(&v);
+                }
+            }
+            "DATE_RELEASED" | "DATE" | "YEAR" => {
+                if out.year.is_none() {
+                    out.year = parse_leading_u32(&v);
+                }
+            }
+            "LYRICS" | "UNSYNCEDLYRICS" => {
+                if out.embedded_lyrics.is_none() {
+                    out.embedded_lyrics = Some(v);
+                }
+            }
+            "PICTURE" | "METADATA_BLOCK_PICTURE" => {
+                if out.artwork_bytes.is_none() {
+                    if let Some(decoded) = decode_flexible_base64(&v) {
+                        if let Some((_, img)) = parse_flac_picture_block_typed(&decoded) {
+                            out.artwork_bytes = Some(img);
+                        }
+                    }
+                }
+            }
+            _ => {}
+        }
+    }
+}
+
+fn parse_mkv_attachments(buf: &[u8], out: &mut RawTags) {
+    let mut pos = 0usize;
+    while pos < buf.len() && out.artwork_bytes.is_none() {
+        let Some((id, id_len)) = read_ebml_id(&buf[pos..]) else {
+            break;
+        };
+        let Some((sz, sz_len)) = read_ebml_size(&buf[pos + id_len..]) else {
+            break;
+        };
+        let body_start = pos + id_len + sz_len;
+        let body_end = body_start.saturating_add(sz as usize).min(buf.len());
+        if body_start > body_end {
+            break;
+        }
+        let body = &buf[body_start..body_end];
+        // AttachedFile (0x61A7) -> look for FileData (0x465C)
+        if id == 0x61A7 {
+            parse_mkv_attachments(body, out);
+        } else if id == 0x465C && detect_image_ext(body).is_some() {
+            out.artwork_bytes = Some(body.to_vec());
+            return;
+        }
+        pos = body_end;
+    }
 }

@@ -50,9 +50,25 @@ export const ExpandedLyricsOverlay: React.FC = () => {
   } = useYao();
 
   const clockSnap = usePlaybackClock();
+  const [rendered, setRendered] = useState(lyricsExpanded);
+  const [closing, setClosing] = useState(false);
   const [lyrics, setLyrics] = useState<LyricsPayload | null>(null);
   const [osFullscreen, setOsFullscreen] = useState(false);
   const [artLoadFailed, setArtLoadFailed] = useState(false);
+
+  useEffect(() => {
+    if (lyricsExpanded) {
+      setRendered(true);
+      setClosing(false);
+    } else if (rendered) {
+      setClosing(true);
+      const t = window.setTimeout(() => {
+        setRendered(false);
+        setClosing(false);
+      }, settings.animationLevel === "none" ? 0 : 220);
+      return () => window.clearTimeout(t);
+    }
+  }, [lyricsExpanded, rendered, settings.animationLevel]);
 
   const lyricsScrollRef = useRef<HTMLDivElement | null>(null);
   const activeLineRef = useRef<HTMLButtonElement | null>(null);
@@ -158,7 +174,7 @@ export const ExpandedLyricsOverlay: React.FC = () => {
     }
   };
 
-  if (!lyricsExpanded) return null;
+  if (!rendered) return null;
 
   const duration =
     clockSnap.duration > 0
@@ -185,7 +201,7 @@ export const ExpandedLyricsOverlay: React.FC = () => {
     <div
       className={`yao-am-overlay ${
         allowRichBackdrop ? "has-rich-backdrop" : "is-perf-backdrop"
-      }`}
+      } ${closing ? "is-closing" : "is-open"}`}
       role="dialog"
       aria-modal="true"
       aria-label="Expanded Lyrics Stage"

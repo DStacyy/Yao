@@ -1,10 +1,13 @@
 import React, { useCallback, useEffect, useRef, useState } from "react";
+import { useTrackSelection } from "../../context/TrackSelectionContext";
 import { useYao } from "../../context/YaoContext";
 import { Track } from "../../types/music";
 import { PureTrackRow } from "./TrackRow";
 
 interface VirtualizedTrackListProps {
   tracks: Track[];
+  scopeId?: string;
+  playlistId?: string | null;
   showAlbum?: boolean;
   showGenre?: boolean;
 }
@@ -14,6 +17,8 @@ const VIRTUALIZE_THRESHOLD = 36;
 
 export const VirtualizedTrackList: React.FC<VirtualizedTrackListProps> = ({
   tracks,
+  scopeId = "library-tracks",
+  playlistId = null,
   showAlbum = true,
   showGenre = false,
 }) => {
@@ -24,16 +29,24 @@ export const VirtualizedTrackList: React.FC<VirtualizedTrackListProps> = ({
     togglePlay,
     favoriteSet,
     toggleFavorite,
-    addToQueue,
-    playlists,
-    addTracksToPlaylist,
-    createNote,
-    setQuickNoteOpen,
     settings,
   } = useYao();
 
+  const {
+    selectedPaths,
+    selectedSet,
+    activeMenuAnchorKey,
+    registerTrackList,
+    handleRowClick,
+    openTrackContextMenu,
+  } = useTrackSelection();
+
+  // Register this track list so Ctrl+A works immediately on opening the page
+  useEffect(() => {
+    registerTrackList(scopeId, tracks, playlistId);
+  }, [registerTrackList, scopeId, tracks, playlistId]);
+
   const containerRef = useRef<HTMLDivElement | null>(null);
-  const listOffsetTopRef = useRef<number>(0);
   const [range, setRange] = useState<{ start: number; end: number }>({
     start: 0,
     end: 45,
@@ -50,24 +63,26 @@ export const VirtualizedTrackList: React.FC<VirtualizedTrackListProps> = ({
       ? 64
       : 56;
 
-  // Keep fresh refs for callbacks so PureTrackRow props remain referentially stable!
+  // Keep fresh refs for callbacks so PureTrackRow props remain referentially stable
   const actionRef = useRef({
     currentTrackPath: currentTrack?.path || null,
     tracks,
+    scopeId,
+    playlistId,
     playTrack,
     togglePlay,
-    createNote,
-    setQuickNoteOpen,
-    addTracksToPlaylist,
+    handleRowClick,
+    openTrackContextMenu,
   });
   actionRef.current = {
     currentTrackPath: currentTrack?.path || null,
     tracks,
+    scopeId,
+    playlistId,
     playTrack,
     togglePlay,
-    createNote,
-    setQuickNoteOpen,
-    addTracksToPlaylist,
+    handleRowClick,
+    openTrackContextMenu,
   };
 
   const handlePrimaryPlay = useCallback((t: Track) => {
@@ -79,24 +94,36 @@ export const VirtualizedTrackList: React.FC<VirtualizedTrackListProps> = ({
     }
   }, []);
 
-  const handleNoteForTrack = useCallback((t: Track) => {
+  const handleRowDoubleClick = useCallback((t: Track) => {
     const act = actionRef.current;
-    const run = async () => {
-      if (act.currentTrackPath !== t.path) {
-        await act.playTrack(t, act.tracks, 0);
-      }
-      act.createNote({
-        title: `Note on ${t.title}`,
-        linkCurrentTrack: true,
-      });
-      act.setQuickNoteOpen(true);
-    };
-    void run();
+    if (act.currentTrackPath === t.path) {
+      void act.togglePlay();
+    } else {
+      void act.playTrack(t, act.tracks, 0);
+    }
   }, []);
 
-  const handleAddToPlaylist = useCallback(
-    (playlistId: string, trackPath: string) => {
-      actionRef.current.addTracksToPlaylist(playlistId, [trackPath]);
+  const onRowClickStable = useCallback(
+    (e: React.MouseEvent, t: Track, idx: number) => {
+      const act = actionRef.current;
+      act.handleRowClick(e, t, idx, act.tracks, act.scopeId);
+    },
+    []
+  );
+
+  const onOpenMenuStable = useCallback(
+    (x: number, y: number, t: Track, idx: number, anchorKey?: string) => {
+      const act = actionRef.current;
+      act.openTrackContextMenu({
+        x,
+        y,
+        anchorKey: anchorKey ? `${act.scopeId}_${anchorKey}` : undefined,
+        track: t,
+        index: idx,
+        contextTracks: act.tracks,
+        scopeId: act.scopeId,
+        playlistId: act.playlistId,
+      });
     },
     []
   );
@@ -113,7 +140,6 @@ export const VirtualizedTrackList: React.FC<VirtualizedTrackListProps> = ({
     const computeVisibleRange = () => {
       const parentRect = scrollParent.getBoundingClientRect();
       const listRect = listEl.getBoundingClientRect();
-      // Exact pixels scrolled past the top of this track list
       const scrolledPastListTop = Math.max(0, parentRect.top - listRect.top);
       const viewportH = parentRect.height || 720;
 
@@ -155,12 +181,12 @@ export const VirtualizedTrackList: React.FC<VirtualizedTrackListProps> = ({
     };
   }, [tracks.length, rowHeight]);
 
-  // Short lists don't need windowing
   if (tracks.length <= VIRTUALIZE_THRESHOLD) {
     return (
       <div className="yao-track-list-card">
         {tracks.map((t, idx) => {
           const isCurrent = currentTrack?.path === t.path;
+          const rowAnchorKey = `${scopeId}_dots_${t.path}_${idx}`;
           return (
             <PureTrackRow
               key={t.path}
@@ -168,17 +194,19 @@ export const VirtualizedTrackList: React.FC<VirtualizedTrackListProps> = ({
               index={idx}
               isCurrent={isCurrent}
               isPlayingCurrent={isCurrent && audioSnap.isPlaying}
+              isSelected={selectedSet.has(t.path)}
+              isMenuOpen={activeMenuAnchorKey === rowAnchorKey}
               isFav={favoriteSet.has(t.path)}
               limitArtworkProcessing={settings.limitArtworkProcessing}
               showAlbum={showAlbum}
               showGenre={showGenre}
               rowHeight={rowHeight}
-              playlists={playlists}
+              selectedPathsForDrag={selectedPaths}
+              onRowClick={onRowClickStable}
+              onRowDoubleClick={handleRowDoubleClick}
               onPrimaryPlay={handlePrimaryPlay}
               onToggleFavorite={toggleFavorite}
-              onAddToQueue={addToQueue}
-              onNoteForTrack={handleNoteForTrack}
-              onAddToPlaylist={handleAddToPlaylist}
+              onOpenContextMenu={onOpenMenuStable}
             />
           );
         })}
@@ -205,6 +233,7 @@ export const VirtualizedTrackList: React.FC<VirtualizedTrackListProps> = ({
         {slice.map((t, localIdx) => {
           const idx = clampedStart + localIdx;
           const isCurrent = currentTrack?.path === t.path;
+          const rowAnchorKey = `${scopeId}_dots_${t.path}_${idx}`;
           return (
             <PureTrackRow
               key={t.path}
@@ -212,17 +241,19 @@ export const VirtualizedTrackList: React.FC<VirtualizedTrackListProps> = ({
               index={idx}
               isCurrent={isCurrent}
               isPlayingCurrent={isCurrent && audioSnap.isPlaying}
+              isSelected={selectedSet.has(t.path)}
+              isMenuOpen={activeMenuAnchorKey === rowAnchorKey}
               isFav={favoriteSet.has(t.path)}
               limitArtworkProcessing={settings.limitArtworkProcessing}
               showAlbum={showAlbum}
               showGenre={showGenre}
               rowHeight={rowHeight}
-              playlists={playlists}
+              selectedPathsForDrag={selectedPaths}
+              onRowClick={onRowClickStable}
+              onRowDoubleClick={handleRowDoubleClick}
               onPrimaryPlay={handlePrimaryPlay}
               onToggleFavorite={toggleFavorite}
-              onAddToQueue={addToQueue}
-              onNoteForTrack={handleNoteForTrack}
-              onAddToPlaylist={handleAddToPlaylist}
+              onOpenContextMenu={onOpenMenuStable}
             />
           );
         })}

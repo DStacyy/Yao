@@ -98,6 +98,7 @@ interface YaoContextValue {
   nextTrack: () => Promise<void>;
   prevTrack: () => Promise<void>;
   addToQueue: (track: Track, playNext?: boolean) => void;
+  addTracksToQueue: (tracksToAdd: Track[], playNext?: boolean) => void;
   removeFromQueue: (index: number) => void;
   reorderQueue: (fromIdx: number, toIdx: number) => void;
   clearQueue: () => void;
@@ -107,6 +108,7 @@ interface YaoContextValue {
   favoritePaths: string[];
   favoriteSet: Set<string>;
   toggleFavorite: (trackPath: string) => void;
+  setTracksFavorite: (paths: string[], makeFav: boolean) => void;
   recentlyPlayed: RecentPlayEntry[];
   playCounts: Record<string, number>;
   lastSession: LastPlaybackSession | null;
@@ -119,6 +121,7 @@ interface YaoContextValue {
   deletePlaylist: (id: string) => void;
   addTracksToPlaylist: (playlistId: string, paths: string[]) => void;
   removeTrackFromPlaylist: (playlistId: string, index: number) => void;
+  removeTracksByPathFromPlaylist: (playlistId: string, pathsToRemove: string[]) => void;
   reorderPlaylistTrack: (playlistId: string, fromIdx: number, toIdx: number) => void;
 
   // Mini Notes
@@ -784,6 +787,38 @@ export const YaoProvider: React.FC<{ children: React.ReactNode }> = ({
     [queueIndex, pushToast]
   );
 
+  const addTracksToQueue = useCallback(
+    (tracksToAdd: Track[], playNext = false) => {
+      if (tracksToAdd.length === 0) return;
+      const newPaths = tracksToAdd.map((t) => t.path);
+      setQueuePaths((prev) => {
+        if (prev.length === 0) {
+          setQueueIndex(0);
+          void yaoAudioEngine.loadTrack(tracksToAdd[0], false, 0);
+          return newPaths;
+        }
+        const next = [...prev];
+        if (playNext && queueIndex >= 0) {
+          next.splice(queueIndex + 1, 0, ...newPaths);
+        } else {
+          next.push(...newPaths);
+        }
+        return next;
+      });
+      pushToast(
+        tracksToAdd.length === 1
+          ? playNext
+            ? `"${tracksToAdd[0].title}" will play next.`
+            : `Added "${tracksToAdd[0].title}" to queue.`
+          : playNext
+          ? `${tracksToAdd.length} songs will play next.`
+          : `Added ${tracksToAdd.length} songs to queue.`,
+        "info"
+      );
+    },
+    [queueIndex, pushToast]
+  );
+
   const removeFromQueue = useCallback(
     (index: number) => {
       setQueuePaths((prev) => {
@@ -888,6 +923,34 @@ export const YaoProvider: React.FC<{ children: React.ReactNode }> = ({
     });
   }, []);
 
+  const setTracksFavorite = useCallback(
+    (paths: string[], makeFav: boolean) => {
+      if (paths.length === 0) return;
+      const targetSet = new Set(paths);
+      if (makeFav) {
+        const now = Date.now();
+        setFavoritePaths((prev) => {
+          const existing = new Set(prev);
+          const additions = paths.filter((p) => !existing.has(p));
+          if (additions.length === 0) return prev;
+          return [...additions, ...prev];
+        });
+        setFavoritedAt((fa) => {
+          const next = { ...fa };
+          for (const p of paths) {
+            if (!next[p]) next[p] = now;
+          }
+          return next;
+        });
+        pushToast(`Saved ${paths.length} song(s) to Favorites.`, "success");
+      } else {
+        setFavoritePaths((prev) => prev.filter((p) => !targetSet.has(p)));
+        pushToast(`Removed ${paths.length} song(s) from Favorites.`, "info");
+      }
+    },
+    [pushToast]
+  );
+
   // Playlists
   const createPlaylist = useCallback(
     (name: string, description = "", initialTrackPaths: string[] = []): Playlist => {
@@ -971,6 +1034,25 @@ export const YaoProvider: React.FC<{ children: React.ReactNode }> = ({
       );
     },
     []
+  );
+
+  const removeTracksByPathFromPlaylist = useCallback(
+    (playlistId: string, pathsToRemove: string[]) => {
+      if (pathsToRemove.length === 0) return;
+      const rmSet = new Set(pathsToRemove);
+      setPlaylists((prev) =>
+        prev.map((pl) => {
+          if (pl.id !== playlistId) return pl;
+          const next = pl.trackPaths.filter((p) => !rmSet.has(p));
+          return { ...pl, trackPaths: next, updatedAt: Date.now() };
+        })
+      );
+      pushToast(
+        `Removed ${pathsToRemove.length} song(s) from playlist.`,
+        "info"
+      );
+    },
+    [pushToast]
   );
 
   const reorderPlaylistTrack = useCallback(
@@ -1284,6 +1366,7 @@ export const YaoProvider: React.FC<{ children: React.ReactNode }> = ({
       nextTrack,
       prevTrack,
       addToQueue,
+      addTracksToQueue,
       removeFromQueue,
       reorderQueue,
       clearQueue,
@@ -1291,6 +1374,7 @@ export const YaoProvider: React.FC<{ children: React.ReactNode }> = ({
       favoritePaths,
       favoriteSet,
       toggleFavorite,
+      setTracksFavorite,
       recentlyPlayed,
       playCounts,
       lastSession,
@@ -1301,6 +1385,7 @@ export const YaoProvider: React.FC<{ children: React.ReactNode }> = ({
       deletePlaylist,
       addTracksToPlaylist,
       removeTrackFromPlaylist,
+      removeTracksByPathFromPlaylist,
       reorderPlaylistTrack,
       notes,
       notesSaveState,
@@ -1357,6 +1442,7 @@ export const YaoProvider: React.FC<{ children: React.ReactNode }> = ({
       nextTrack,
       prevTrack,
       addToQueue,
+      addTracksToQueue,
       removeFromQueue,
       reorderQueue,
       clearQueue,
@@ -1364,6 +1450,7 @@ export const YaoProvider: React.FC<{ children: React.ReactNode }> = ({
       favoritePaths,
       favoriteSet,
       toggleFavorite,
+      setTracksFavorite,
       recentlyPlayed,
       playCounts,
       lastSession,
@@ -1374,6 +1461,7 @@ export const YaoProvider: React.FC<{ children: React.ReactNode }> = ({
       deletePlaylist,
       addTracksToPlaylist,
       removeTrackFromPlaylist,
+      removeTracksByPathFromPlaylist,
       reorderPlaylistTrack,
       notes,
       notesSaveState,
